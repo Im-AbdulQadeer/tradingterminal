@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Offline | Paper Terminal</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:18px system-ui,sans-serif;background:#edf0f4;color:#14202e;text-align:center}
+@media(prefers-color-scheme:dark){body{background:#101823;color:#e8eef6}}
+main{max-width:340px;padding:24px;display:grid;gap:14px}
+button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:#2757c4;color:#fff;font-weight:600}
+p{margin:0;color:#5b6877}@media(prefers-color-scheme:dark){p{color:#9aa8ba}}
+</style>
+<main>
+<h1>No connection</h1>
+<p>This phone cannot reach the server right now. Prices are not shown while you are offline, because old prices would be misleading.</p>
+<p>The server keeps researching and paper trading by itself. Nothing is lost.</p>
+<button onclick="location.reload()">Try again</button>
+</main>

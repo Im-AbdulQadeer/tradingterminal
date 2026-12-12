@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notifications | Paper Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--bg:#edf0f4;--card:#fff;--ink:#14202e;--dim:#5b6877;--accent:#2757c4;--up:#08764a;--down:#bd2f26;--warn:#966100;--grid:#8a96a626}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101823;--card:#1a2534;--ink:#e8eef6;--dim:#9aa8ba;--accent:#84a9ff;--up:#50c990;--down:#ff8077;--warn:#e8b64c}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{padding:12px;display:grid;gap:6px}h1{font-size:22px;margin:0}nav a{color:var(--accent);margin-right:14px;font-weight:600;text-decoration:none;white-space:nowrap}
+main{display:grid;gap:10px;padding:0 12px 28px;max-width:900px}
+section{background:var(--card);border-radius:10px;padding:12px;display:grid;gap:10px}
+h2{font-size:17px;margin:0}.row{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}small,.dim{color:var(--dim)}b{font-weight:600}
+button,input[type=password]{font:inherit;padding:11px 16px;border-radius:10px;border:1px solid var(--grid);background:var(--bg);color:var(--ink);min-height:44px;box-sizing:border-box}
+button.go{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}button:disabled{opacity:.5}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+label.sw{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--grid);cursor:pointer}
+label.sw:first-of-type{border-top:0}label.sw input{width:22px;height:22px;margin-top:2px;flex:none}
+.pill{padding:2px 8px;border-radius:10px;font-size:13px;font-weight:600;border:1px solid currentColor}
+.note{border-left:5px solid var(--accent);padding:6px 10px;display:grid;gap:2px;background:var(--bg);border-radius:6px;cursor:pointer}
+.note.take_profit{border-color:var(--up)}.note.stop_loss,.note.connection{border-color:var(--down)}.note.close_alert,.note.entry_ending{border-color:var(--warn)}
+form.pw{display:grid;gap:8px;max-width:340px}
+#msg{min-height:20px}
+</style>
+<header><h1>Notifications</h1>
+<nav><a href="/">Home</a><a href="/upcoming">Upcoming trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<small>The server sends these by itself, 24 hours a day, also when this app is closed. All times are Pakistan time. Practice trades and FAST signals send no alerts unless you switch practice alerts on below.</small></header>
+<main>
+<section><div class="row"><h2>This device</h2><span id="state" class="pill dim">Checking</span></div>
+<div id="devtext" class="dim"></div>
+<div class="tools"><button id="toggle" class="go" disabled>Turn on notifications on this device</button><button id="test" disabled>Test notification</button>
+<label class="tools"><input type="checkbox" id="sound"> Sound while the app is open</label></div>
+<div id="msg" role="status"></div>
+<div id="install" class="dim"></div>
+<small id="devices"></small></section>
+
+<section><h2>What to send</h2><div id="types"></div>
+<label class="sw"><input type="checkbox" id="practice"><span><b>Also practice trades</b><br><small>Practice signals and trades are for learning, so they send nothing by default. FAST signals (under 60 seconds) never send alerts.</small></span></label></section>
+
+<section><div class="row"><h2>Recent notifications</h2><small id="count"></small></div><div id="list" class="tools" style="display:grid;gap:6px"></div></section>
+
+<section><h2>Security</h2>
+<small>The site only opens over HTTPS and needs your password. Changing the password logs out every other device.</small>
+<form class="pw" id="pw"><input type="password" id="cur" placeholder="Current password" autocomplete="current-password" required>
+<input type="password" id="new" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required>
+<button class="go">Change password</button><small id="pwmsg" role="status"></small></form>
+<form method="post" action="/logout"><button>Log out on this device</button></form></section>
+</main>
+<script>
+document.addEventListener('DOMContentLoaded', function () {   // notify.js (deferred, added by the server) has run by now
+  var $ = function (id) { return document.getElementById(id); };
+  var info = null, sub = null;
+  function say(text, cls) { var m = $('msg'); m.textContent = text || ''; m.className = cls || ''; }
+  function dt(ms) { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(ms)); }
+
+  function drawList(items) {
+    var box = $('list'); box.textContent = '';
+    if (!items.length) { var e = document.createElement('div'); e.className = 'dim'; e.textContent = 'Nothing yet. Notifications appear here when the system finds a signal, opens or closes a trade, or writes a report.'; box.appendChild(e); }
+    items.forEach(function (n) {
+      var d = document.createElement('div'); d.className = 'note ' + n.type;
+      var h = document.createElement('b'); h.textContent = n.title;
+      var p = document.createElement('span'); p.textContent = n.body;
+      var s = document.createElement('small'); s.textContent = dt(n.t) + ' · ' + n.label + (n.push ? ' · sent to your devices' : '');
+      d.appendChild(h); d.appendChild(p); d.appendChild(s);
+      d.onclick = function () { if (n.url) location.href = n.url; };
+      box.appendChild(d);
+    });
+    $('count').textContent = items.length + ' latest';
+  }
+
+  function drawTypes(data) {
+    var box = $('types'); box.textContent = '';
+    data.types.forEach(function (t) {
+      var l = document.createElement('label'); l.className = 'sw';
+      var c = document.createElement('input'); c.type = 'checkbox'; c.checked = !!data.settings.types[t.key];
+      c.onchange = function () { var o = { types: {} }; o.types[t.key] = c.checked; save(o); };
+      var s = document.createElement('span'); var b = document.createElement('b'); b.textContent = t.label;
+      var sm = document.createElement('small'); sm.textContent = t.text;
+      s.appendChild(b); s.appendChild(document.createElement('br')); s.appendChild(sm);
+      l.appendChild(c); l.appendChild(s); box.appendChild(l);
+    });
+    $('practice').checked = !!data.settings.practice;
+  }
+  function save(body) {
+    PTN.post('/api/notifications/settings', body).then(function () { say('Saved.', 'up'); }).catch(function (e) { say(e.message, 'down'); });
+  }
+  $('practice').onchange = function () { save({ practice: $('practice').checked }); };
+
+  function drawDevice() {
+    var st = $('state'), tg = $('toggle'), ts = $('test'), tx = $('devtext');
+    if (!PTN.pushSupported()) {
+      st.textContent = 'Not available'; st.className = 'pill warn'; tg.disabled = true; ts.disabled = false;
+      tx.textContent = PTN.isIOS && !PTN.standalone
+        ? 'iPhone: tap the Share button, choose "Add to Home Screen", then open Paper Terminal from the home screen and come back to this page.'
+        : 'This browser cannot receive push messages. In-app popups and sound still work while a page is open.';
+      return;
+    }
+    var denied = Notification.permission === 'denied';
+    tg.disabled = denied || !info.push_ready; ts.disabled = false;
+    if (sub) { st.textContent = 'On'; st.className = 'pill up'; tg.textContent = 'Turn off notifications on this device'; tx.textContent = 'This device receives notifications from the server, also when the app is closed.'; }
+    else { st.textContent = denied ? 'Blocked' : 'Off'; st.className = 'pill ' + (denied ? 'down' : 'warn'); tg.textContent = 'Turn on notifications on this device';
+      tx.textContent = denied ? 'The browser blocks notifications for this site. Allow them in the browser or phone settings for this site, then reload.' : (info.push_ready ? 'Tap the button and allow notifications when the phone asks.' : 'The server has no push key yet. Run: bash update.sh'); }
+  }
+  function drawInstall() {
+    var el = $('install');
+    if (PTN.standalone) { el.textContent = 'This is the installed app.'; return; }
+    if (PTN.installEvent) {
+      el.textContent = '';
+      var b = document.createElement('button'); b.textContent = 'Install the app on this device';
+      b.onclick = function () { PTN.installEvent.prompt(); };
+      el.appendChild(b);
+    } else if (PTN.isIOS) el.textContent = 'To install on iPhone: Share button, then "Add to Home Screen". Push messages only work from the installed app (iOS 16.4 or newer).';
+    else el.textContent = 'To install: open the browser menu and choose "Install app" or "Add to Home screen".';
+  }
+  window.addEventListener('ptn:install', drawInstall);
+
+  $('toggle').onclick = function () {
+    var tg = $('toggle'); tg.disabled = true; say('Working...');
+    (sub ? PTN.disablePush() : PTN.enablePush()).then(function () { return load(); })
+      .then(function () { say(sub ? 'Notifications are on for this device.' : 'Notifications are off for this device.', 'up'); })
+      .catch(function (e) { say(e.message, 'down'); }).then(function () { drawDevice(); });
+  };
+  $('test').onclick = function () {
+    $('test').disabled = true; say('Sending...');
+    PTN.post('/api/push/test').then(function (r) {
+      if (r.devices === 0) say('The test is in the list below and was shown in the app. No device has push turned on yet.', 'warn');
+      else if (r.failed || r.removed) say('Sent to ' + r.sent + ' of ' + r.devices + ' devices. ' + (r.errors.length ? 'Problem: ' + r.errors.join('; ') : '') + (r.removed ? ' ' + r.removed + ' dead device(s) removed.' : ''), 'down');
+      else say('Sent to ' + r.sent + ' device(s). It should appear within a few seconds.', 'up');
+      return load();
+    }).catch(function (e) { say(e.message, 'down'); }).then(function () { $('test').disabled = false; });
+  };
+  $('sound').checked = PTN.soundOn();
+  $('sound').onchange = function () { PTN.setSound($('sound').checked); if ($('sound').checked) PTN.beep('test'); };
+
+  $('pw').onsubmit = function (ev) {
+    ev.preventDefault();
+    var m = $('pwmsg'); m.textContent = 'Working...'; m.className = '';
+    PTN.post('/api/password', { current: $('cur').value, new: $('new').value })
+      .then(function () { m.textContent = 'Password changed. Other devices must log in again.'; m.className = 'up'; $('cur').value = ''; $('new').value = ''; })
+      .catch(function (e) { m.textContent = e.message; m.className = 'down'; });
+  };
+
+  function load() {
+    return Promise.all([fetch('/api/notifications?limit=50', { cache: 'no-store' }).then(function (r) { return r.json(); }), PTN.currentSubscription()]).then(function (a) {
+      info = a[0]; sub = a[1];
+      drawTypes(info); drawList(info.items); drawDevice();
+      var n = info.devices.length;
+      $('devices').textContent = 'The server knows ' + n + ' device' + (n === 1 ? '' : 's') + (n ? ': ' + info.devices.map(function (d) {
+        return (d.agent || 'device').slice(0, 40) + (d.ok === false ? ' (last send failed)' : d.ok ? ' (last send ok)' : '');
+      }).join('; ') : '.');
+      PTN.markSeen(info.last_id);
+    });
+  }
+  window.addEventListener('ptn:items', function () { load(); });
+  drawInstall();
+  load().catch(function (e) { say('Could not load: ' + e.message, 'down'); });
+});
+</script>
