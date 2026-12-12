@@ -1,0 +1,40 @@
+# Progress
+- Step 1: DONE (server confirmed Binance access).
+- Step 2A: DONE (95 coins, prices match Binance).
+- Step 2B: DONE (Home page live over HTTPS).
+- Step 3A: DONE (13 tests on server).
+- Step 3B: DONE (A/B accounts, live bid/ask for open trades, funding, balance and P/L on Home; server check Live data OK, Engine OK, HTTPS OK).
+- Step 4: DONE (coin page and live chart; owner confirmed).
+- Step 5 (detectors) is split in five parts, one at a time:
+  - 5A indicators + swing points + market structure (app/indicators.py, app/structure.py): DONE. Server check printed `RESULT: Detectors OK`, HTTPS OK, BTC / ETH / XAU on 15m, 1h and 4h all PASS (owner confirmed).
+  - 5B candlestick patterns (9.1, B5) (app/candles.py, tests/test_candles.py): DONE. Server check printed `RESULT: Detectors OK`, `Chart OK`, HTTPS OK, every PASS line ends with candle patterns (BTC 15m: 621) (owner confirmed).
+  - 5C chart patterns (9.2, B6) (app/chartpatterns.py, tests/test_chartpatterns.py): DONE. Server check printed `RESULT: Detectors OK`, `Chart OK`, HTTPS OK, BTC / ETH / XAU on 15m, 1h and 4h all PASS, every line ends with chart patterns (BTC 15m: 28) (owner confirmed).
+  - 5D price action (9.3, B4) + ICT (9.4, B4) (app/priceaction.py, app/ict.py, tests/test_priceaction.py, tests/test_ict.py, detectcheck.py): BUILT, PENDING server run. `bash update.sh` runs the unit tests (191 in the build chat), then `bash check.sh` must print `RESULT: Detectors OK` and every PASS line must now end with the 5D text: "N zones (support .. x.., resistance .. x..), N breakouts, N retests, N flagpoles, N patterns fit their zone, N sweeps, N gaps (N open), N order blocks, N breakers, N unicorns, N golden zone touches, ...". Nothing new appears on the website yet (everything is drawn on the chart in 5E).
+  - 5E show everything on the chart (Indicators button, 13.3).
+- 5D covers: support / resistance zones (2 or more swing points within 0.5 ATR, ranked by touches and timeframe), key levels (previous day and week high / low, major swings, round numbers), breakout (first close beyond a zone, with volume ratio), retest with rejection candle (entry, stop, target = next zone), flagpole (3 ATR or more in at most 15 candles), neckline of the 5C reversal patterns, and "location" added to every 5B candle pattern and 5C chart pattern (`at_support`, `at_resistance`, `fits_location`). ICT: liquidity sweep, Fair Value Gap (with fresh / touched / filled state), order block, breaker block, Unicorn (sweep, structure shift, retest where breaker and gap overlap; entry, stop, 2R target) and golden zone (0.5 to 0.618). Market structure (HH/HL, BOS, CHoCH) was already in 5A. Every directional detector is written once for the bullish side and run on the chart turned upside down for the bearish side (like 5C).
+- 5D does not yet: score anything or turn it into trades (step 6), measure which zones, sweeps, gaps or Unicorns actually work per coin and timeframe (step 7), draw on the chart (5E).
+- 5B covers 39 patterns: Doji (4 kinds), Marubozu (2), Hammer, Hanging Man, Inverted Hammer, Shooting Star, Pin Bar (2), Spinning Top, Engulfing (2), Harami (2), Harami Cross (2), Piercing Line, Dark Cloud, Tweezer Top/Bottom, Inside Bar, Outside Bar, Kicking (2), Morning/Evening Star, Three White Soldiers, Three Black Crows, Three Inside Up/Down, Three Outside Up/Down, Abandoned Baby (2), Rising/Falling Three Methods.
+- 5C covers 18 patterns, 10 written once for the bearish side and 10 mirrored for the bullish side: Double Top / Bottom, Triple Top / Bottom, Head and Shoulders (and inverse), Rising / Falling Wedge, Bear / Bull Flag, Bear / Bull Pennant, Descending / Ascending Triangle, Symmetrical Triangle, Rectangle, Inverse Cup and Handle / Cup and Handle.
+- 5C reports each pattern once, on the first closed candle that closes beyond its line, with entry, stop, target (B6), reward/risk, breakout volume ratio, the swing points and the lines to draw. It does not yet: measure success rates per coin and timeframe (step 7), score them or turn them into trades (step 6).
+- 5B does not yet: measure its success rate per coin and timeframe or ignore weak ones (step 7), score it (step 6).
+- Market condition (B3: trend / range / wild) comes in step 6 with the strategies (it needs 30 days of ATR history).
+- Live P/L on coin cards comes with signals (step 6). Coin page signal, score, countdown, trade plan, checklists, analysis and news also come with steps 5 to 6 (nothing is shown as a placeholder).
+- Chart live candle is built from stored 1m candles; if a minute is missing it uses a Binance snapshot (volume up to 2 s old). check output says which.
+- Chart history requests stop when Binance request weight passes 60% (the engine keeps the rest).
+- Known: after an outage, stop/target fill at the first price after reconnect.
+- Pending risk rule: limit same-direction trades on linked coins.
+- Reset password: delete data/auth.json and open the site again.
+## Known problems
+- Step 5A: indicators were compared with TA-Lib on a made-up test series (the build chat cannot reach Binance). Real-data proof = detectcheck.py output on the server (passed).
+- Step 5C: this time the build chat could run Python. All 24 chart pattern tests pass, together with the earlier candle, indicator, structure and detectcheck tests (71 tests, with a stand-in for the websockets package that only exists in the build chat). The detectors were also run once on real Binance SPOT candles (data-api.binance.vision, BTC, ETH, gold token): 20 to 56 patterns per 1000 candles, no repaint, 0.02 s. Futures candles from fapi.binance.com are blocked from the build chat, so real Futures proof = detectcheck.py output on the server.
+- Step 5C: patterns are found on real charts in realistic numbers, but whether they make money is NOT known. That is measured in step 7. Many found patterns have reward/risk under 1 (the raw B6 target with the raw B6 stop); step 6 will decide what to do with them.
+- Step 5D: the build chat could run Python and reach Binance SPOT candles (data-api.binance.vision) but not the Futures API. All 191 tests pass (every earlier test plus 90 new ones). `detectcheck.check` also passed on real Spot candles for 8 coins x 3 timeframes (BTC, ETH, PAXG as gold stand-in, SOL, DOGE, BNB, XRP, LINK on 15m, 1h, 4h: 24 of 24 PASS). Real Futures proof = detectcheck.py output on the server.
+- Step 5D: the real-data check found a real repaint in the first version of the Unicorn detector (it chose the Fair Value Gap by looking at later candles; ETH 1h failed). Fixed: the Unicorn is now searched candle by candle, and a regression test with the failing charts was added. All other 5D detectors were also stress-tested for repaint (30 random charts x 17 cut points x every detector): none found.
+- Step 5D: breakouts are frequent (about one per 5 candles on real charts, 60 to 130 per 500 candles) because there are 15 to 20 zones on a chart and price crosses them often. This is reported as it is; `vol_ok` and the zone `strength` are saved so scoring (step 6) can separate strong breakouts from noise. Retests are about a third of breakouts. Unicorns are rare (0 to 4 per 500 candles). Whether any of this makes money is NOT known: step 7 measures it.
+- Step 5D: `fits_location` is a fact about position only (a bullish pattern sitting on support, a bearish one on resistance). On real charts roughly a third of the patterns fit; whether that improves results is measured in step 7.
+- Not tested against real Binance Futures from the build chat. Step 4 was tested in a real browser (Chromium, phone and PC sizes) against a synthetic exchange; real proof = check.sh output on the server.
+- Server has 0.9 GB RAM and another app on port 7860 (HTTP). Do not touch it.
+- Binance risk notices are not in this API data: add such coins to data/lists.json {"block": [], "allow": []}.
+## Run
+Install/update: `bash update.sh` | Check: `bash check.sh` | Logs: `journalctl -u trading -n 50`
+Code is also on GitHub: https://github.com/Im-AbdulQadeer/tradingterminal (folders 5a, 5b, 5c, 5d; each has a `trading` folder, copy 5a first, then 5b, 5c, 5d on top).
