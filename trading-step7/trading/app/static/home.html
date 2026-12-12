@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paper Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--bg:#edf0f4;--card:#fff;--ink:#14202e;--dim:#5b6877;--accent:#2757c4;--up:#08764a;--down:#bd2f26;--warn:#8a5a00}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101823;--card:#1a2534;--ink:#e8eef6;--dim:#9aa8ba;--accent:#84a9ff;--up:#50c990;--down:#ff8077;--warn:#f0c060}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px;display:grid;gap:8px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+input,button{font:inherit;color:inherit;background:var(--card);border:1px solid transparent;border-radius:8px;padding:10px 14px}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+nav a{color:var(--accent);margin-right:14px;text-decoration:none;font-weight:600}
+.filters{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}.filters button{flex:none;padding:8px 12px}
+main{display:grid;gap:8px;padding:0 12px 24px;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+article{background:var(--card);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:1fr auto auto;gap:2px 10px;align-items:center;cursor:pointer;min-height:92px;border-left:5px solid transparent}
+article.buy{border-left-color:var(--up)}article.sell{border-left-color:var(--down)}article.hold{border-left-color:var(--accent)}article.close{border-left-color:var(--warn)}
+article .pin{grid-row:span 2;grid-column:3;background:none;font-size:20px;padding:4px 8px}
+b{font-weight:600}.price{font-size:22px;text-align:right}.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}small{color:var(--dim)}small.right{text-align:right}
+.sig{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:8px;min-height:30px}
+.word{font-weight:600;font-size:17px}.count{font-size:26px;font-weight:600;font-family:"IBM Plex Sans",monospace}.tag{font-size:12px;border:1px solid var(--dim);border-radius:6px;padding:1px 6px;color:var(--dim);margin-left:6px}
+.why{grid-column:1/-1;font-size:14px;color:var(--dim);min-height:18px}
+.pro{display:none}body.mode-pro .pro{display:inline}
+</style>
+<header>
+ <div class="row"><span id="dot">Connecting</span><span id="clock"></span></div>
+ <div class="row"><span><button id="A">Account A</button> <button id="B">Account B</button></span><span><button id="mode">Simple</button></span></div>
+ <div id="bal">Balance loading</div><div id="day"></div>
+ <nav><a href="/">Home</a><a href="/upcoming">Upcoming trades</a><a href="/research">Research live</a><a href="/learning">Learning</a></nav>
+ <input id="q" type="search" placeholder="Search coin" aria-label="Search coin">
+ <div class="filters" id="filters"></div>
+ <small id="ready"></small>
+</header>
+<main id="list"></main>
+<script>
+const $=id=>document.getElementById(id), cards=new Map();
+let data={}, sig={}, offset=0, pins=new Set(), filter="all", touching=false, lastMove=0, first=true, money, acc="A", pro=false;
+try{pins=new Set(JSON.parse(localStorage.pins||"[]"))}catch{}
+try{acc=localStorage.acc==="B"?"B":"A";pro=localStorage.mode==="pro"}catch{}
+const FILTERS=[["all","All"],["pin","Pinned"],["open","Open"],["buy","Buy"],["sell","Sell"],["wait","Wait"]];
+for(const[k,n]of FILTERS){const b=document.createElement("button");b.textContent=n;b.id="f_"+k;b.setAttribute("aria-pressed",k===filter);
+  b.onclick=()=>{filter=k;for(const[x]of FILTERS)$("f_"+x).setAttribute("aria-pressed",x===k);arrange(true)};$("filters").append(b)}
+function setMode(){document.body.classList.toggle("mode-pro",pro);$("mode").textContent=pro?"Pro mode":"Simple mode";try{localStorage.mode=pro?"pro":"simple"}catch{}}
+$("mode").onclick=()=>{pro=!pro;setMode();paint()};setMode();
+
+function card(s){
+  const a=document.createElement("article");
+  a.innerHTML='<b></b><span class="price"></span><button class="pin" aria-label="Pin"></button><small class="chg"></small><span></span>'+
+    '<div class="sig"><span class="word"></span><span class="count"></span></div><div class="why"></div>';
+  const q=c=>a.querySelector(c);
+  a._r={name:q("b"),price:q(".price"),pin:q(".pin"),chg:q(".chg"),word:q(".word"),count:q(".count"),why:q(".why")};
+  a._r.name.textContent=s.replace(/USDT$/,"");
+  a._r.pin.onclick=e=>{e.stopPropagation();pins.has(s)?pins.delete(s):pins.add(s);try{localStorage.pins=JSON.stringify([...pins])}catch{}arrange(true)};
+  a.onclick=()=>location="/coin/"+s;
+  cards.set(s,a);return a;
+}
+const rank=s=>{const g=sig[s]||{w:"NO TRADE"};return pins.has(s)?0:g.w==="HOLD"||g.w==="CLOSE"?1:g.w==="BUY"||g.w==="SELL"?2:g.w==="WAIT"?3:4};
+const pass=s=>{const g=sig[s]||{w:"NO TRADE"};
+  return filter==="pin"?pins.has(s):filter==="open"?g.w==="HOLD"||g.w==="CLOSE":filter==="buy"?g.w==="BUY"||(g.w==="HOLD"&&g.side==="long"):
+    filter==="sell"?g.w==="SELL"||(g.w==="HOLD"&&g.side==="short"):filter==="wait"?g.w==="WAIT":true};
+function arrange(force){
+  if(!force&&(touching||Date.now()-lastMove<1200))return;     // the list never jumps while a finger or mouse is on it
+  const q=$("q").value.trim().toUpperCase();
+  const names=Object.keys(data).filter(s=>s.includes(q)&&pass(s)).sort((a,b)=>rank(a)-rank(b)||(sig[b]?.score||0)*(rank(b)<4)-(sig[a]?.score||0)*(rank(a)<4)||(data[b].volume||0)-(data[a].volume||0));
+  $("list").replaceChildren(...names.map(s=>cards.get(s)||card(s)));
+  paint();
+}
+const mmss=ms=>{const t=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")};
+const nowS=()=>Date.now()+offset;
+function paint(){
+  for(const[s,a]of cards){
+    const c=data[s];if(!c)continue;const r=a._r,v=c.change,g=sig[s]||{w:"NO TRADE"};
+    r.price.textContent=c.price??"Unavailable";
+    r.chg.textContent=v==null?"24h Unavailable":(v>=0?"▲ ":"▼ ")+Math.abs(v).toFixed(2)+"% 24h";r.chg.className="chg "+(v==null?"":v>=0?"up":"down");
+    r.pin.textContent=pins.has(s)?"★":"☆";
+    let word="NO TRADE",cls="",count="",why="",tag="";
+    if(c.delayed){word="Delayed";why="Data is old. No new trades.";cls="warn"}
+    else if(g.w==="BUY"){word="▲ BUY (Long)";cls="buy"}
+    else if(g.w==="SELL"){word="▼ SELL (Short)";cls="sell"}
+    else if(g.w==="HOLD"){word=(g.side==="long"?"▲ HOLD (Long)":"▼ HOLD (Short)");cls="hold"}
+    else if(g.w==="CLOSE"){word="CLOSE NOW";cls="close"}
+    else if(g.w==="WAIT"){word="WAIT"}
+    if(!c.delayed){
+      if(g.exp&&(g.w==="BUY"||g.w==="SELL"||g.w==="WAIT"))count=mmss(g.exp-nowS());
+      if(g.w==="CLOSE")count=mmss(g.exp-nowS());
+      if(g.pnl!=null&&(g.w==="HOLD"||g.w==="CLOSE")){count=(g.pnl>=0?"▲ +":"▼ ")+g.pnl.toFixed(2)}
+      why=g.why||(g.ended&&nowS()-g.ended.t<300000?"Time over. Do not enter. ("+g.ended.reason+")":"");
+      if(!why&&Math.abs(v||0)>40)why="Volatile, no new trades";
+    }
+    if(pro){
+      if(g.score!=null&&g.w!=="HOLD")word+="  "+g.score;
+      tag=g.tag?`<span class="tag">${g.tag}</span>`:"";
+    }
+    a.className=cls;
+    r.word.innerHTML="";r.word.textContent=word;if(tag)r.word.insertAdjacentHTML("beforeend",tag);
+    r.word.className="word "+(cls==="buy"||(cls==="hold"&&g.side==="long")?"up":cls==="sell"||(cls==="hold"&&g.side==="short")?"down":cls==="close"?"warn":"");
+    r.count.textContent=count;r.count.className="count "+((g.w==="HOLD"||g.w==="CLOSE")&&g.pnl!=null?(g.pnl>=0?"up":"down"):"");
+    r.why.textContent=why;
+  }
+}
+function showMoney(){
+  for(const k of["A","B"])$(k).setAttribute("aria-pressed",k===acc);
+  if(!money)return;
+  const m=money[acc], pkr=v=>Math.round(v*money.rate).toLocaleString("en-US")+" PKR (approx.)";
+  $("bal").textContent=`Balance ${m.balance.toFixed(2)} USDT (${pkr(m.balance)})`;
+  $("day").textContent=`Today ${m.today>0?"▲ profit ":m.today<0?"▼ loss ":""}${m.today.toFixed(2)} USDT (${pkr(m.today)}), ${m.open} open`;
+  $("day").className=m.today>0?"up":m.today<0?"down":"";
+}
+for(const k of["A","B"])$(k).onclick=()=>{acc=k;try{localStorage.acc=k}catch{}showMoney();sig={};tick(true)};
+let busy=false;
+async function tick(once){
+  if(busy&&!once)return;busy=true;
+  if(!document.hidden)try{
+    const r=await fetch("/api/coins",{signal:AbortSignal.timeout(5000)});
+    if(r.status===401){location="/login";return}
+    if(!r.ok)throw 0;
+    const next=(await r.json()).coins;
+    const [a,g]=await Promise.all([fetch("/api/accounts",{signal:AbortSignal.timeout(5000)}),fetch("/api/signals?account="+acc,{signal:AbortSignal.timeout(5000)})]);
+    if(a.ok){money=await a.json();showMoney()}
+    if(g.ok){const j=await g.json();sig=j.cards;offset=j.now-Date.now();$("ready").textContent=j.ready<j.total?`Analysing coins: ${j.ready} of ${j.total} ready. Signals appear as each coin finishes.`:""}
+    const changed=Object.keys(next).join()!==Object.keys(data).join();
+    data=next;
+    if(changed||(first&&Object.values(data).every(c=>c.volume))){first=!Object.values(data).every(c=>c.volume);arrange(true)}else{arrange(false);paint()}
+    const late=Object.values(data).filter(c=>c.delayed).length, n=Object.keys(data).length;
+    $("dot").textContent=!n?"🟡 Loading coins":late?`🟡 ${late} of ${n} delayed`:`🟢 Live, ${n} coins`;
+  }catch{$("dot").textContent="🔴 Offline, prices are old"}
+  $("clock").textContent=new Date().toLocaleTimeString("en-GB",{timeZone:"Asia/Karachi"})+" PKT";
+  busy=false;if(!once)setTimeout(tick,1000);
+}
+$("q").oninput=()=>arrange(true);
+addEventListener("touchstart",()=>{touching=true},{passive:true});
+for(const ev of["touchend","touchcancel"])addEventListener(ev,()=>setTimeout(()=>{touching=false},1500),{passive:true});
+addEventListener("scroll",()=>{lastMove=Date.now()},{passive:true});
+addEventListener("pointerdown",e=>{if(e.pointerType==="mouse")touching=true});addEventListener("pointerup",()=>{setTimeout(()=>{touching=false},300)});
+tick();
+</script>
