@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Coin</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--bg:#edf0f4;--card:#fff;--ink:#14202e;--dim:#5b6877;--accent:#2757c4;--up:#08764a;--down:#bd2f26;--grid:#8a96a626}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101823;--card:#1a2534;--ink:#e8eef6;--dim:#9aa8ba;--accent:#84a9ff;--up:#50c990;--down:#ff8077}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+a{color:var(--accent)}button{font:inherit;color:inherit;background:var(--card);border:1px solid transparent;border-radius:8px;padding:8px 12px}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.up{color:var(--up)}.down{color:var(--down)}small,.dim{color:var(--dim)}
+header{padding:12px;display:grid;gap:4px}.row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+#price{font-size:34px;font-weight:600}h1{font-size:20px;margin:0}
+main{display:grid;gap:12px;padding:0 12px 24px;max-width:1500px}
+@media(min-width:1000px){main{grid-template-columns:1fr 380px;align-items:start}}
+#wrap{background:var(--card);border-radius:10px;overflow:hidden}
+.tools{display:flex;gap:4px;padding:6px;overflow-x:auto}.tools button{background:none;flex:none;padding:6px 10px}.tools button:last-child{margin-left:auto}
+#box{position:relative;height:65vh;height:65dvh;min-height:320px}#chart{position:absolute;inset:0}
+#legend{position:absolute;z-index:2;left:8px;top:4px;font-size:13px;pointer-events:none;max-width:calc(100% - 90px)}
+#msg{position:absolute;z-index:2;inset:auto 8px 36px;font-size:14px;color:var(--down)}
+#wrap.full{position:fixed;inset:0;z-index:10;border-radius:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#wrap.full #box{flex:1;height:auto;min-height:0}
+aside{display:grid;gap:12px}section{background:var(--card);border-radius:10px;padding:12px;display:grid;gap:6px}
+h2{font-size:16px;margin:0}.line{display:flex;justify-content:space-between;gap:8px}
+.trade{border-top:1px solid var(--grid);padding-top:6px;display:grid;gap:2px}
+footer{padding:0 12px 24px;font-size:13px;color:var(--dim)}
+#legend2{position:absolute;z-index:2;left:8px;top:24px;font-size:12px;color:var(--dim);pointer-events:none;max-width:calc(100% - 90px)}
+#menu{padding:8px 10px 10px;border-top:1px solid var(--grid);display:grid;gap:6px;max-height:45vh;overflow:auto}
+#menu[hidden]{display:none}#menu label{display:grid;grid-template-columns:22px 1fr;gap:2px 6px;align-items:start;padding:4px 0}
+#menu input{width:18px;height:18px;margin:2px 0 0}#menu label span{font-weight:600}#menu label small{grid-column:2;line-height:1.35}
+#menu .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#ovnote{font-size:12px;padding:0 10px 4px;min-height:18px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(min-width:700px){#menu{grid-template-columns:1fr 1fr;column-gap:18px}#menu .acts,#menu .fine{grid-column:1/-1}}
+.tools .ind{border-color:var(--grid)}
+@media(min-width:700px){.tools{flex-wrap:wrap;overflow:visible;gap:2px}.tools button{padding:6px 8px}}
+</style>
+<header>
+ <div class="row"><a href="/">&larr; All coins</a><span><span id="dot">Connecting</span> &nbsp; <span id="clock" class="dim"></span></span></div>
+ <div class="row"><h1 id="name"></h1><small id="note"></small></div>
+ <div class="row"><span id="price">Loading</span><span id="change"></span></div>
+ <div class="row"><small id="mark"></small><small id="funding"></small><small id="vol"></small></div>
+</header>
+<main>
+ <div id="wrap">
+  <div class="tools" id="tools"></div>
+  <div id="ovnote" class="dim" role="status"></div>
+  <div id="menu" hidden></div>
+  <div id="box"><div id="legend"></div><div id="legend2"></div><div id="chart"></div><div id="msg" role="status"></div></div>
+ </div>
+ <aside>
+  <section><div class="row"><h2>Open trade</h2><span><button id="A">Account A</button> <button id="B">Account B</button></span></div><div id="open"></div></section>
+  <section><h2 id="pastTitle">Past trades</h2><div id="past"></div></section>
+ </aside>
+</main>
+<footer>Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a> Lightweight Charts&trade;. Times are Pakistan time (PKT). Data: Binance Futures, public.</footer>
+<script src="/static/lightweight-charts.js"></script>
+<script src="/static/overlays.js"></script>
+<script>
+const $=id=>document.getElementById(id), L=LightweightCharts, PKT=18000;
+const S=decodeURIComponent(location.pathname.split("/").pop()), NAME=S.replace(/USDT$/,"");
+const TFS={"1m":1,"3m":3,"5m":5,"15m":15,"30m":30,"1h":60,"2h":120,"4h":240,"6h":360,"12h":720,"1d":1440,"1w":10080};
+const WHY={stop:"Stop loss hit",target:"Take profit hit",liquidation:"Liquidated","time limit":"48 hour limit"};
+let tf="15m", acc="A", bars=[], seq=0, reloading=false, col={}, money=null, lines=[], marks, shown="", noMore=false, busy=false, fixedTick=null;
+let ind=false, sel=new Set(Overlays.KEYS.filter(k=>k.on).map(k=>k.id)), ovSeq=0, ovTimer=0, ovTry=0, ovLast=null, ovMarks=[], tradeMarks=[];
+try{if(TFS[localStorage.tf])tf=localStorage.tf;if(localStorage.acc==="B")acc="B";ind=localStorage.ind==="1";
+  if(localStorage.indSel){const ids=JSON.parse(localStorage.indSel),ok=Overlays.KEYS.map(k=>k.id);sel=new Set(ids.filter(i=>ok.includes(i)))}}catch{}
+document.title=NAME+" | Paper Terminal";$("name").textContent=NAME+" / USDT perpetual";
+
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const chart=L.createChart($("chart"),{autoSize:true,layout:{fontSize:13,fontFamily:'"IBM Plex Sans",system-ui,sans-serif',attributionLogo:true},
+  crosshair:{mode:L.CrosshairMode.Normal},handleScroll:{vertTouchDrag:false},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:6}});
+const candles=chart.addSeries(L.CandlestickSeries,{}), vol=chart.addSeries(L.HistogramSeries,{priceFormat:{type:"volume"},priceScaleId:"",lastValueVisible:false,priceLineVisible:false});
+candles.priceScale().applyOptions({scaleMargins:{top:.08,bottom:.24}});vol.priceScale().applyOptions({scaleMargins:{top:.8,bottom:0}});
+marks=L.createSeriesMarkers(candles,[]);
+function applyMarks(){marks.setMarkers(tradeMarks.concat(ovMarks).sort((a,b)=>a.time-b.time))}   // trade arrows and indicator arrows together
+const OV=Overlays.create({L,chart,candles,getBars:()=>bars,size:()=>TFS[tf]*6e4,ts:ms=>ms/1000+PKT,css,onMarks:m=>{ovMarks=m;applyMarks()}});
+candles.applyOptions({autoscaleInfoProvider:orig=>{  // keep an open trade's stop and target inside the chart
+  const r=orig(), o=window.view&&window.view.open;
+  if(r&&o){r.priceRange.minValue=Math.min(r.priceRange.minValue,o.stop,o.target);r.priceRange.maxValue=Math.max(r.priceRange.maxValue,o.stop,o.target)}
+  return r}});
+
+const ts=ms=>ms/1000+PKT, cd=b=>({time:ts(b[0]),open:b[1],high:b[2],low:b[3],close:b[4]}), vd=b=>({time:ts(b[0]),value:b[5],color:(b[4]>=b[1]?col.up:col.down)+"66"});
+function setAll(){candles.setData(bars.map(cd));vol.setData(bars.map(vd));drawTrades();OV.restyle()}
+function theme(){
+  col={up:css("--up"),down:css("--down")};
+  chart.applyOptions({layout:{background:{type:"solid",color:css("--card")},textColor:css("--dim")},grid:{vertLines:{color:css("--grid")},horzLines:{color:css("--grid")}},
+    rightPriceScale:{borderColor:css("--grid")},timeScale:{borderColor:css("--grid")}});
+  candles.applyOptions({upColor:col.up,downColor:col.down,borderUpColor:col.up,borderDownColor:col.down,wickUpColor:col.up,wickDownColor:col.down});
+  shown="";if(bars.length)setAll();
+}
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change",theme);theme();
+
+function digits(tick,ref){
+  if(tick){candles.applyOptions({priceFormat:{type:"price",precision:(tick.split(".")[1]||"").length,minMove:+tick}});return}
+  const p=ref>=1000?2:ref>=1?4:6;candles.applyOptions({priceFormat:{type:"price",precision:p,minMove:10**-p}});
+}
+const px=v=>v==null?"Unavailable":candles.priceFormatter().format(v);
+const big=v=>v>=1e9?(v/1e9).toFixed(2)+"B":v>=1e6?(v/1e6).toFixed(1)+"M":v>=1e3?(v/1e3).toFixed(1)+"K":v.toFixed(2);
+const pkt=ms=>new Date(ms).toLocaleString("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+
+/* legend: bar under the crosshair, else the newest bar */
+function legend(b){
+  if(!b){$("legend").textContent="";return}
+  const up=b[4]>=b[1], pct=(b[4]/b[1]-1)*100, p=px;
+  $("legend").innerHTML=`O ${p(b[1])} H ${p(b[2])} L ${p(b[3])} C ${p(b[4])} <span class="${up?"up":"down"}">${up?"▲":"▼"} ${Math.abs(pct).toFixed(2)}%</span> <span class="dim">Vol ${big(b[5])}</span>`;
+}
+chart.subscribeCrosshairMove(p=>{
+  const d=p.time&&p.seriesData.get(candles), t=d&&bars.find(b=>ts(b[0])===p.time);
+  legend(t||bars[bars.length-1]);
+  $("legend2").textContent=p.time?OV.note((p.time-PKT)*1000):"";
+});
+
+/* history */
+async function load(){
+  const my=++seq;noMore=false;
+  try{
+    const r=await fetch(`/api/candles/${S}?tf=${tf}`,{signal:AbortSignal.timeout(15000)});
+    if(r.status===401){location="/login";return}
+    const j=await r.json();if(my!==seq)return;
+    if(!r.ok)throw new Error(j.error);
+    bars=j.bars;if(!fixedTick&&bars.length)digits(null,bars[bars.length-1][4]);
+    setAll();legend(bars[bars.length-1]);$("msg").textContent="";
+    chart.timeScale().setVisibleLogicalRange({from:bars.length-120,to:bars.length+6});
+    ovLoad();
+  }catch(e){if(my===seq){$("msg").textContent=(e.message||"Candles unavailable")+" Retrying.";setTimeout(()=>my===seq&&load(),5000)}}
+}
+async function older(){
+  if(busy||noMore||!bars.length||bars.length>=5000)return;
+  busy=true;const my=seq;
+  try{
+    const r=await fetch(`/api/candles/${S}?tf=${tf}&end=${bars[0][0]-1}`,{signal:AbortSignal.timeout(15000)});
+    const j=await r.json();if(my!==seq||!r.ok)return;
+    if(!j.bars.length){noMore=true;return}
+    const keep=chart.timeScale().getVisibleLogicalRange(), n=j.bars.length;
+    bars=j.bars.concat(bars);setAll();ovLater(800);
+    if(keep)chart.timeScale().setVisibleLogicalRange({from:keep.from+n,to:keep.to+n});
+  }catch{}finally{busy=false}
+}
+chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<10)older()});
+
+/* live: the server sends the previous and the forming bar every second */
+function patch(live){
+  if(!live||!bars.length)return;
+  if(live[0][0]>bars[bars.length-1][0]){if(!reloading){reloading=true;load().finally(()=>reloading=false)}return}  // missed bars while the page was hidden
+  for(const b of live){
+    const i=bars.findLastIndex(x=>x[0]===b[0]);
+    if(i<0){bars.push(b);candles.update(cd(b));vol.update(vd(b));ovTry=0;ovLater(2500)}   // a candle just closed: new indicator data soon
+    else if(bars[i].some((v,j)=>v!==b[j])){bars[i]=b;candles.update(cd(b),i<bars.length-1);vol.update(vd(b),i<bars.length-1)}
+  }
+  legend(bars[bars.length-1]);
+}
+
+/* trades on the chart */
+const start=ms=>{const s=TFS[tf]*6e4,w=tf==="1w"?4*864e5:0;return(Math.floor((ms-w)/s)*s+w)};
+function drawTrades(){
+  const d=window.view||{trades:[],open:null}, key=JSON.stringify([d.open&&[d.open.entry,d.open.stop,d.open.target],d.trades.map(t=>t.id),tf,bars.length&&bars[0][0]]);
+  if(key===shown)return;shown=key;
+  for(const l of lines)candles.removePriceLine(l);lines=[];
+  const o=d.open, add=(price,color,title,style)=>lines.push(candles.createPriceLine({price,color,title,lineWidth:1,lineStyle:style,axisLabelVisible:true}));
+  if(o){add(o.entry,css("--accent"),"Entry",0);add(o.stop,col.down,"Stop loss",2);add(o.target,col.up,"Take profit",2);add(o.liquidation,css("--dim"),"Liquidation",1)}
+  const m=[], first=bars.length?bars[0][0]:0, buy=t=>t.side==="long";
+  for(const t of o?[o,...d.trades]:d.trades){
+    if(start(t.opened)>=first)m.push({time:ts(start(t.opened)),position:buy(t)?"belowBar":"aboveBar",shape:buy(t)?"arrowUp":"arrowDown",color:buy(t)?col.up:col.down,text:buy(t)?"BUY":"SELL"});
+    if(t.closed&&start(t.closed)>=first)m.push({time:ts(start(t.closed)),position:"inBar",shape:"circle",color:t.net>=0?col.up:col.down,text:"Exit "+(t.net>=0?"▲ +":"▼ ")+t.net.toFixed(2)});
+  }
+  tradeMarks=m.sort((a,b)=>a.time-b.time);applyMarks();
+}
+
+/* indicators (step 5E): the server sends what to draw, overlays.js draws it */
+function ovStatus(t){$("ovnote").textContent=t}
+function ovShow(){const c=OV.counts();ovStatus(`Showing ${c.items} drawings and ${c.marks} arrows. Drawn from closed candles up to ${pkt(ovLast)} PKT.`)}
+function ovLater(ms){clearTimeout(ovTimer);if(ind)ovTimer=setTimeout(ovLoad,ms)}
+async function ovLoad(){
+  if(!ind||!bars.length)return;
+  const my=++ovSeq, mytf=tf;ovStatus("Loading indicators...");
+  try{
+    const r=await fetch(`/api/overlays/${S}?tf=${tf}&bars=${bars.length}`,{signal:AbortSignal.timeout(25000)});
+    if(r.status===401){location="/login";return}
+    const j=await r.json();if(my!==ovSeq||mytf!==tf)return;
+    if(!r.ok)throw new Error(j.error||"Indicators unavailable.");
+    if(!j.ok){OV.clear();ovLast=null;ovStatus("Not enough closed candles on this timeframe yet.");return}
+    OV.setData(j);ovLast=j.last;ovShow();
+    const want=bars.length>1?bars[bars.length-2][0]:j.last;    // the newest closed candle must be in it; Binance can be a moment late
+    if(j.last<want&&ovTry++<3)ovLater(5000);else ovTry=0;
+  }catch(e){if(my===ovSeq){ovStatus((e.message||"Indicators unavailable.")+" Retrying.");ovLater(15000)}}
+}
+function setInd(on){
+  ind=on;try{localStorage.ind=on?"1":"0"}catch{}
+  indBtn.setAttribute("aria-pressed",on);OV.setOn(on);
+  if(on)ovLoad();else{clearTimeout(ovTimer);ovSeq++;ovStatus("Indicators are off. The chart shows candles only.")}
+}
+function saveSel(){try{localStorage.indSel=JSON.stringify([...sel])}catch{}}
+function buildMenu(){
+  const m=$("menu");m.replaceChildren();
+  for(const k of Overlays.KEYS){
+    const l=document.createElement("label"),i=document.createElement("input"),n=document.createElement("span"),d=document.createElement("small");
+    i.type="checkbox";i.checked=sel.has(k.id);n.textContent=k.name;d.textContent=k.info;d.className="dim";i.dataset.id=k.id;
+    i.onchange=()=>{i.checked?sel.add(k.id):sel.delete(k.id);saveSel();OV.setSelection([...sel]);if(!ind)setInd(true);else if(ovLast!=null)ovShow()};
+    l.append(i,n,d);m.append(l);
+  }
+  const acts=document.createElement("div");acts.className="acts";
+  for(const [name,all] of [["All on",true],["All off",false]]){
+    const b=document.createElement("button");b.textContent=name;
+    b.onclick=()=>{sel=new Set(all?Overlays.KEYS.map(k=>k.id):[]);saveSel();for(const i of m.querySelectorAll("input"))i.checked=all;OV.setSelection([...sel]);if(all&&!ind)setInd(true);else if(ovLast!=null)ovShow()};
+    acts.append(b);
+  }
+  const fine=document.createElement("small");fine.className="fine dim";
+  fine.textContent="Everything is drawn from closed candles only, so it does not move after it appears. Patterns are shown as found; how often they win is measured in a later step. Entry, stop and target are estimates, not advice and not a promise of profit.";
+  m.append(acts,fine);
+}
+
+/* side panel */
+const pkr=v=>Math.round(v*(money||278)).toLocaleString("en-US")+" PKR";
+function line(label,value,cls){const r=document.createElement("div");r.className="line";const a=document.createElement("small"),b=document.createElement("span");a.textContent=label;b.textContent=value;if(cls)b.className=cls;r.append(a,b);return r}
+const money2=v=>`${v>0?"▲ +":v<0?"▼ ":""}${v.toFixed(2)} USDT (${pkr(v)})`;
+function panel(d){
+  const o=d.open, box=$("open");
+  if(!o){box.replaceChildren(Object.assign(document.createElement("small"),{textContent:`No open trade on ${NAME} in Account ${acc}.`}))}
+  else{
+    const up=o.pnl_now>0?"up":o.pnl_now<0?"down":"";
+    box.replaceChildren(line("Side",o.side==="long"?"BUY (Long)":"SELL (Short)"),
+      line("Profit or loss now",o.pnl_now==null?"Unavailable":money2(o.pnl_now)+` · ROE ${o.roe_now.toFixed(1)}%`,up),
+      line("Entry",px(o.entry)),line("Stop loss",px(o.stop),"down"),line("Take profit",px(o.target),"up"),
+      line("Margin / leverage",`${o.margin.toFixed(2)} USDT / ${o.leverage}x`),line("Position size",o.notional.toFixed(2)+" USDT"),
+      line("Liquidation (estimate)",px(o.liquidation)),line("Opened",pkt(o.opened)+" PKT"));
+  }
+  $("pastTitle").textContent=`Past trades on ${NAME} (Account ${acc})`;
+  const rows=d.trades.map(t=>{
+    const div=document.createElement("div");div.className="trade";
+    div.append(line(pkt(t.closed)+" PKT",(t.side==="long"?"BUY":"SELL")+" · "+(WHY[t.reason]||t.reason)),
+      line(`Entry ${px(t.entry)} → exit ${t.exit==null?"liquidated":px(t.exit)}`,money2(t.net),t.net>0?"up":t.net<0?"down":""));return div;
+  });
+  $("past").replaceChildren(...(rows.length?rows:[Object.assign(document.createElement("small"),{textContent:`No closed trades on ${NAME} in Account ${acc} yet.`})]));
+}
+
+/* one request per second */
+async function tick(){
+  if(!document.hidden)try{
+    const mytf=tf, myacc=acc, r=await fetch(`/api/coin/${S}?tf=${tf}&account=${acc}`,{signal:AbortSignal.timeout(5000)});
+    if(r.status===401){location="/login";return}
+    if(r.status===404){$("price").textContent="Unknown coin";$("dot").textContent="";return}
+    if(!r.ok)throw 0;
+    const d=await r.json(), c=d.coin;money=d.rate;
+    if(d.tick&&d.tick!==fixedTick){fixedTick=d.tick;digits(d.tick)}
+    if(c){
+      $("price").textContent=px(c.price);
+      const v=c.change;$("change").textContent=v==null?"24h Unavailable":(v>=0?"▲ ":"▼ ")+Math.abs(v).toFixed(2)+"% in 24h";$("change").className=v==null?"":v>=0?"up":"down";
+      $("mark").textContent="Mark "+px(c.mark);$("funding").textContent="Funding "+(c.funding==null?"Unavailable":(c.funding*100).toFixed(4)+"%");$("vol").textContent="24h volume "+(c.volume?big(c.volume)+" USDT":"Unavailable");
+      $("dot").textContent=c.delayed?"🟡 Delayed, no new trades":"🟢 Live";$("note").textContent=Math.abs(v)>40?"Volatile, no new trades":"";
+    }else{$("price").textContent="Not live";$("note").textContent="Not on the trading list: "+(d.removed||"unknown");$("dot").textContent="🟡 History only"}
+    if(mytf===tf&&d.bars)patch(d.bars);
+    if(myacc===acc){window.view=d;drawTrades();panel(d)}
+  }catch{$("dot").textContent="🔴 Offline, prices are old"}
+  $("clock").textContent=new Date().toLocaleTimeString("en-GB",{timeZone:"Asia/Karachi"})+" PKT";
+  setTimeout(tick,1000);
+}
+
+/* controls */
+const indBtn=document.createElement("button"), pick=document.createElement("button");
+indBtn.className="ind";indBtn.textContent="Indicators";indBtn.onclick=()=>setInd(!ind);
+pick.className="ind";pick.textContent="Choose";pick.setAttribute("aria-expanded","false");
+pick.onclick=()=>{const open=$("menu").hidden;$("menu").hidden=!open;pick.setAttribute("aria-expanded",open);pick.textContent=open?"Close":"Choose"};
+$("tools").append(indBtn,pick);
+for(const k in TFS){const b=document.createElement("button");b.className="tf";b.textContent=k==="1d"?"1D":k==="1w"?"1W":k;b.setAttribute("aria-pressed",k===tf);
+  b.onclick=()=>{tf=k;try{localStorage.tf=k}catch{}for(const x of $("tools").querySelectorAll(".tf"))x.setAttribute("aria-pressed",x===b);bars=[];OV.clear();ovLast=null;load()};$("tools").append(b)}
+const full=document.createElement("button");full.textContent="Full screen";$("tools").append(full);
+function setFull(on){
+  $("wrap").classList.toggle("full",on);full.textContent=on?"Exit full screen":"Full screen";document.body.style.overflow=on?"hidden":"";
+  chart.applyOptions({handleScroll:{vertTouchDrag:on}});
+}
+full.onclick=()=>{const on=!$("wrap").classList.contains("full");setFull(on);
+  try{if(on&&$("wrap").requestFullscreen)$("wrap").requestFullscreen().catch(()=>{});else if(!on&&document.fullscreenElement)document.exitFullscreen()}catch{}};
+document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)setFull(false)});
+for(const k of["A","B"]){$(k).setAttribute("aria-pressed",k===acc);$(k).onclick=()=>{acc=k;try{localStorage.acc=k}catch{}
+  for(const x of["A","B"])$(x).setAttribute("aria-pressed",x===k);window.view=null;shown="";drawTrades()}}
+buildMenu();OV.setSelection([...sel]);OV.setOn(ind);indBtn.setAttribute("aria-pressed",ind);if(!ind)ovStatus("Indicators are off. The chart shows candles only.");
+tick();load();
+</script>
