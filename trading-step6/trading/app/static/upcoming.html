@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Upcoming trades | Paper Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--bg:#edf0f4;--card:#fff;--ink:#14202e;--dim:#5b6877;--accent:#2757c4;--up:#08764a;--down:#bd2f26;--grid:#8a96a626}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101823;--card:#1a2534;--ink:#e8eef6;--dim:#9aa8ba;--accent:#84a9ff;--up:#50c990;--down:#ff8077}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{padding:12px;display:grid;gap:6px}h1{font-size:22px;margin:0}nav a{color:var(--accent);margin-right:14px;font-weight:600;text-decoration:none}
+main{display:grid;gap:8px;padding:0 12px 24px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+article{background:var(--card);border-radius:10px;padding:12px;display:grid;gap:4px;cursor:pointer}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.up{color:var(--up)}.down{color:var(--down)}small,.dim{color:var(--dim)}b{font-weight:600}
+.count{font-size:24px;font-weight:600}h2{font-size:17px;margin:8px 12px 0}.score{display:none}body.mode-pro .score{display:inline}
+</style>
+<header><h1>Upcoming trades</h1><nav><a href="/">Home</a><a href="/upcoming">Upcoming trades</a><a href="/research">Research live</a></nav>
+<small>Setups that are forming but have not triggered yet, and practice trades that are open for entry. Sorted by score. Nothing here is a promise of profit.</small><small id="note"></small></header>
+<h2 id="h1">Forming setups</h2><main id="list"></main>
+<h2 id="h2">Practice signals (entry time left)</h2><main id="prac"></main>
+<script>
+const $=id=>document.getElementById(id);let off=0,pro=false;try{pro=localStorage.mode==="pro"}catch{}document.body.classList.toggle("mode-pro",pro);
+const E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const mmss=ms=>{const t=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")};
+const p=v=>v==null?"Unavailable":(+v).toPrecision(6).replace(/\.?0+$/,"");
+let prac=[];
+function card(s,side,title,lines,extra){
+  const a=E("article");a.onclick=()=>location="/coin/"+s;
+  const r=E("div",null,"row");r.append(E("b",s.replace(/USDT$/,"")+"  "+(side==="long"?"▲ BUY (Long)":"▼ SELL (Short)"),side==="long"?"up":"down"));if(extra)r.append(extra);a.append(r,E("b",title));
+  for(const l of lines)a.append(E("small",l));return a;
+}
+async function tick(){
+  if(!document.hidden)try{
+    const r=await fetch("/api/upcoming",{signal:AbortSignal.timeout(5000)});
+    if(r.status===401){location="/login";return}
+    const j=await r.json();off=j.now-Date.now();prac=j.practice;
+    $("list").replaceChildren(...j.items.map(x=>{const sc=E("span",null);sc.append(E("span","score "+x.score,"score"));
+      return card(x.symbol,x.side,x.name+" ("+x.tf+" chart)",["Still needed: "+x.need,"Key price: "+p(x.key_price),`If it triggers: entry ${p(x.entry)}, target ${p(x.target)}, stop ${p(x.stop)}`,x.reason],sc)}));
+    if(!j.items.length)$("list").replaceChildren(E("small","No setup is forming right now. This page fills as coins finish their analysis."));
+    $("prac").replaceChildren(...prac.map(x=>{const c=E("span","","count");c.dataset.e=x.expires;
+      return card(x.symbol,x.side,x.name+" PRACTICE"+(x.fast?" · FAST":""),["Entry time left","Entry zone "+p(x.zone_lo)+" to "+p(x.zone_hi),`Target ${p(x.target)}, stop ${p(x.stop)}`,x.reason],c)}));
+    if(!prac.length)$("prac").replaceChildren(E("small","No practice signal is open for entry."));
+    $("note").textContent="";
+  }catch{$("note").textContent="Offline. Showing old data."}
+  setTimeout(tick,2000);
+}
+setInterval(()=>{for(const c of document.querySelectorAll(".count[data-e]"))c.textContent=mmss(+c.dataset.e-(Date.now()+off))},250);
+tick();
+</script>
