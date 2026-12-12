@@ -1,0 +1,587 @@
+import asyncio, json, logging, os, signal, subprocess, sys, time
+from contextlib import asynccontextmanager
+from urllib.parse import parse_qs
+from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from . import auth, backup, broker as paper, chart, engine as e, icons, knowledge, learn, learndb, learnlog, ops, overlays, push, reports, runner, tradelog
+from .market import Market
+
+market, broker, signals, fails, report_store, notifier, monitor = None, None, None, {}, None, None, None
+log = logging.getLogger("uvicorn.error")
+
+@asynccontextmanager
+async def lifespan(app):
+    global market, broker, signals, report_store, notifier, monitor
+    monitor = ops.Monitor()
+    monitor.start_logging()                        # every WARNING / ERROR of the platform is counted in data/ops.db (step 10)
+    boot = monitor.boot()
+    if boot["clean"] == 0:
+        log.warning("the service started after an unclean stop; it was down about %.1f minutes", (boot["down_ms"] or 0) / 60000)
+    market = Market()
+    broker = paper.Broker()
+    signals = runner.Engine(market, broker, rules=learndb.Rules())
+    report_store = reports.Store()
+    try: keys = push.load_vapid()
+    except Exception as err:                       # push stays off, the rest of the platform runs
+        log.warning("push keys unavailable: %r", err)
+        keys = None
+    notifier = push.Notifier(push.Store(), vapid=keys, rate=lambda: pkr_rate(), boot_ms=ops.BOOT_MS)
+    sup = lambda name, factory: ops.supervise(name, factory, monitor.crash)   # a loop that dies is logged, counted and started again
+    workers = [sup("market", market.run), sup("broker", lambda: paper.run(broker, market))]
+    workers += [sup(name, getattr(signals, name)) for name in ("loader", "worker", "deriv", "news_loop")]
+    workers += [sup("auto_learn", auto_learn), sup("auto_reports", auto_reports), sup("auto_backup", auto_backup),
+                sup("notifier", lambda: notifier.run(lambda: signals.book, lambda: broker, delayed_ratio)),
+                sup("monitor", lambda: monitor.run(ops_state))]
+    yield
+    for w in workers: w.cancel()
+    monitor.goodbye()                              # tells the next start that this stop was clean
+    monitor.stop_logging()
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+PUBLIC = ("/login", "/manifest.webmanifest", "/sw.js", "/offline")      # needed before login (install, offline page, service worker); no private data
+HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
+           "Strict-Transport-Security": "max-age=31536000", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+PAGES = ("/", "/upcoming", "/research", "/learning", "/history", "/reports", "/knowledge", "/notifications")
+
+def client_ip(request):
+    """Caddy puts the real visitor address in X-Forwarded-For (the service itself only listens on 127.0.0.1)."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "local")
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    path = request.url.path
+    local = request.method == "GET" and "x-forwarded-for" not in request.headers  # only this server itself (check scripts)
+    if path in PUBLIC or path.startswith("/icons/") or local or auth.valid(request.cookies.get("s")):
+        response = await call_next(request)
+    elif path in PAGES or path.startswith("/coin/"):
+        response = RedirectResponse("/login", 303)
+    else:
+        response = JSONResponse({"error": "login"}, 401)
+    for k, v in HEADERS.items(): response.headers.setdefault(k, v)
+    return response
+
+LOGIN_STYLE = (
+    '<style>:root{--bg:#070b17;--card:#ffffff10;--ink:#e9eeff;--dim:#8d9ac0;--line:#ffffff1c}'
+    ':root[data-theme=light]{--bg:#eef1fa;--card:#ffffffe6;--ink:#121a3a;--dim:#5f6b8d;--line:#1a2a6c1a}'
+    'body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);'
+    'background:radial-gradient(800px 480px at 8% -8%,#2b4bff40,transparent 62%),radial-gradient(700px 480px at 100% 0%,#8b5cf633,transparent 60%),var(--bg)}'
+    'form{box-sizing:border-box;width:min(380px,calc(100% - 32px));padding:34px 28px;display:grid;gap:14px;border-radius:28px;border:1px solid var(--line);background:var(--card)}'
+    '.logo{width:44px;height:44px;border-radius:15px;background:linear-gradient(135deg,#3d7bff,#7b5cff)}'
+    '.logo::after{content:"";display:block;width:14px;height:14px;margin:15px;border-radius:4px;background:#fff;transform:rotate(45deg)}'
+    'h1{margin:0;font-size:24px;letter-spacing:-.02em}p{margin:0;color:var(--dim)}'
+    'input,button{font:inherit;box-sizing:border-box;width:100%;min-height:50px;border-radius:999px;padding:0 20px}'
+    'input{color:var(--ink);background:#ffffff0d;border:1px solid var(--line)}'
+    'button{border:0;color:#fff;font-weight:600;cursor:pointer;background:linear-gradient(135deg,#3d7bff,#7b5cff);box-shadow:0 10px 26px -10px #5b6dffcc}</style>')
+
+def form(error="", code=200):
+    title = "Enter password" if auth.load() else "Create your password (8+ characters)"
+    return HTMLResponse(f'<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">'
+        '<meta name=color-scheme content="light dark"><link rel=manifest href=/manifest.webmanifest><meta name=theme-color content="#070b17"><title>Login</title>'
+        + THEME_SCRIPT + LOGIN_STYLE +
+        f'<body><form method=post><i class=logo></i><h1>Paper Terminal</h1><p>{title}</p>'
+        '<input name=p type=password required>'
+        f'<button>Open</button><p>{error}</p></form>', code)
+
+@app.get("/login")
+async def login_page():
+    return form()
+
+@app.post("/login")
+async def login(request: Request):
+    ip = client_ip(request)
+    count, since = fails.get(ip, (0, 0))
+    if count >= 5 and time.time() - since < 300:
+        return form("Too many tries. Wait 5 minutes.", 429)
+    password = parse_qs((await request.body()).decode()).get("p", [""])[0]
+    if not auth.load():
+        if len(password) < 8: return form("Use at least 8 characters.", 400)
+        auth.create(password)
+    elif not auth.check(password):
+        fails[ip] = (count + 1, time.time())
+        return form("Wrong password.", 401)
+    fails.pop(ip, None)
+    response = RedirectResponse("/", 303)
+    response.set_cookie("s", auth.token(), max_age=30 * 86400, httponly=True, secure=True, samesite="strict")
+    return response
+
+@app.post("/logout")
+async def logout():
+    response = RedirectResponse("/login", 303)
+    response.delete_cookie("s", secure=True, httponly=True, samesite="strict")
+    return response
+
+@app.post("/api/password")
+async def api_password(request: Request):
+    """Change the password (needs the current one). All other devices are logged out; this one gets a new session."""
+    ip = "pw-" + client_ip(request)
+    count, since = fails.get(ip, (0, 0))
+    if count >= 5 and time.time() - since < 300: return bad(429, "Too many tries. Wait 5 minutes.")
+    try: body = await request.json()
+    except ValueError: body = {}
+    current, new = str(body.get("current", "")), str(body.get("new", ""))
+    if len(new) < 8: return bad(400, "Use at least 8 characters for the new password.")
+    if not auth.change(current, new):
+        fails[ip] = (count + 1, time.time())
+        return bad(401, "The current password is wrong.")
+    fails.pop(ip, None)
+    response = JSONResponse({"ok": True})
+    response.set_cookie("s", auth.token(), max_age=30 * 86400, httponly=True, secure=True, samesite="strict")
+    return response
+
+# ---------------------------------------------------------------- web app and notifications (step 9)
+
+# Step 12: dark is the default look, light is the owner's choice (saved in the browser). This runs before the page paints, so there is no flash.
+THEME_SCRIPT = ('<script>(function(){var t="dark";try{if(localStorage.theme==="light")t="light"}catch(e){}document.documentElement.setAttribute("data-theme",t);'
+                'document.querySelectorAll("meta[name=theme-color]").forEach(function(m){m.removeAttribute("media");m.content=t==="light"?"#eef1fa":"#070b17"})})()</script>')
+INJECT_HEAD = ('<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#eef1fa" media="(prefers-color-scheme: light)">'
+               '<meta name="theme-color" content="#070b17" media="(prefers-color-scheme: dark)"><meta name="mobile-web-app-capable" content="yes">'
+               '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Paper Terminal">'
+               '<meta name="apple-mobile-web-app-status-bar-style" content="black"><link rel="apple-touch-icon" href="/icons/apple-180.png">'
+               '<link rel="icon" type="image/png" href="/icons/192.png">' + THEME_SCRIPT)
+INJECT_STYLE = '<link rel="stylesheet" href="/static/theme.css?v=12">'
+INJECT_END = '<script src="/static/ui.js?v=12" defer></script><script src="/static/notify.js?v=9" defer></script>'
+pages = {}
+
+def page(name):
+    """A page from app/static with the web app tags in its head and the notification script at its end (so every page has them, and
+    the pages themselves stay as they were)."""
+    path = f"app/static/{name}.html"
+    stamp = os.path.getmtime(path)
+    if pages.get(name, (0,))[0] != stamp:
+        with open(path, encoding="utf-8") as f: text = f.read()
+        if "</title>" in text: text = text.replace("</title>", "</title>" + INJECT_HEAD, 1)
+        text = text.replace("</style>", "</style>" + INJECT_STYLE, 1)     # after the page's own style, so it wins
+        pages[name] = (stamp, text + INJECT_END)
+    return HTMLResponse(pages[name][1], headers={"Cache-Control": "no-cache"})
+
+@app.get("/")
+async def home():
+    return page("home")
+
+@app.get("/manifest.webmanifest")
+async def manifest():
+    icon = lambda src, size, purpose: {"src": src, "sizes": f"{size}x{size}", "type": "image/png", "purpose": purpose}
+    return JSONResponse({"id": "/", "name": "Paper Terminal", "short_name": "Paper Terminal", "start_url": "/", "scope": "/", "display": "standalone",
+                         "background_color": "#070b17", "theme_color": "#070b17", "description": "Binance Futures paper trading and learning (virtual money only)",
+                         "icons": [icon("/icons/192.png", 192, "any"), icon("/icons/512.png", 512, "any"), icon("/icons/maskable-192.png", 192, "maskable"),
+                                   icon("/icons/maskable-512.png", 512, "maskable")],
+                         "shortcuts": [{"name": "Upcoming trades", "url": "/upcoming"}, {"name": "Notifications", "url": "/notifications"}]},
+                        media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
+
+@app.get("/sw.js")
+async def service_worker():
+    return FileResponse("app/static/sw.js", media_type="application/javascript", headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
+@app.get("/offline")
+async def offline_page():
+    return FileResponse("app/static/offline.html", headers={"Cache-Control": "no-cache"})
+
+@app.get("/icons/{name}.png")
+async def icon(name: str):
+    data = icons.by_name(name)
+    if data is None: return bad(404, "Unknown icon")
+    return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+def delayed_ratio():
+    """Share of the coins whose live price is older than 3 seconds (None when no coin is loaded yet)."""
+    now = time.time()
+    coins = market.coins if market else {}
+    if not coins: return None
+    return sum(1 for s, c in coins.items() if now - c.get("mark_ts", 0) > 3 or now - market.alive.get(market.group.get(s), 0) > 3) / len(coins)
+
+def note_view(n):
+    return {**n, "label": push.TYPES[n["type"]][0] if n["type"] in push.TYPES else "Test"}
+
+@app.get("/notifications")
+async def notifications_page():
+    return page("notifications")
+
+@app.get("/api/notifications/poll")
+async def api_notifications_poll(since: int = 0):
+    """Small and cheap: the popup and sound of every open page ask this every 2 seconds."""
+    return {"now": int(time.time() * 1000), "last_id": notifier.store.last_id(), "items": [note_view(n) for n in notifier.store.since(max(since, 0), 20)]}
+
+@app.get("/api/notifications")
+async def api_notifications(limit: int = 40):
+    now = int(time.time() * 1000)
+    return {"now": now, "last_id": notifier.store.last_id(), "items": [note_view(n) for n in notifier.store.latest(min(max(limit, 1), 200))],
+            "settings": notifier.settings(), "types": push.type_list(), "key": notifier.key, "push_ready": notifier.ready(),
+            "devices": [{"agent": r["agent"], "created": r["created"], "ok": r["ok"], "error": r["error"], "last": r["last"], "endpoint": r["sub"]["endpoint"][-24:]}
+                        for r in notifier.store.subs()]}
+
+@app.post("/api/notifications/settings")
+async def api_notifications_settings(request: Request):
+    try: body = await request.json()
+    except ValueError: return bad(400, "Bad request")
+    if not isinstance(body, dict): return bad(400, "Bad request")
+    return {"settings": push.save_settings(body, notifier.settings_path)}
+
+@app.post("/api/push/subscribe")
+async def api_push_subscribe(request: Request):
+    try: sub = (await request.json()).get("subscription")
+    except (ValueError, AttributeError): return bad(400, "Bad request")
+    if not push.valid_subscription(sub): return bad(400, "This device sent an invalid push address.")
+    if not notifier.ready(): return bad(503, "Push keys are not available on the server.")
+    if len(notifier.store.subs()) >= push.MAX_DEVICES: return bad(409, f"At most {push.MAX_DEVICES} devices. Turn one off first.")
+    notifier.remember_host(request.headers.get("host", "").split(":")[0])
+    notifier.store.add_sub(push.clean_subscription(sub), request.headers.get("user-agent"), int(time.time() * 1000))
+    return {"ok": True, "devices": len(notifier.store.subs())}
+
+@app.post("/api/push/unsubscribe")
+async def api_push_unsubscribe(request: Request):
+    try: endpoint = (await request.json()).get("endpoint")
+    except (ValueError, AttributeError): return bad(400, "Bad request")
+    return {"ok": True, "removed": isinstance(endpoint, str) and notifier.store.remove_sub(endpoint), "devices": len(notifier.store.subs())}
+
+@app.post("/api/push/test")
+async def api_push_test(request: Request):
+    notifier.remember_host(request.headers.get("host", "").split(":")[0])
+    note, result = await notifier.test(int(time.time() * 1000))
+    return {"ok": True, "note": note_view(note), **result}
+
+# ---------------------------------------------------------------- learning (step 7)
+
+LEARN_LIMIT = 700 * 1024 * 1024      # the back test process may use at most this much address space
+WEEK_MS = 7 * 86_400_000
+
+def settings():
+    try:
+        with open("data/settings.json") as f: return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return {}
+
+def start_job(days, coins):
+    """Start the back test as its own low priority process. Returns None when one is already running."""
+    store = learndb.Store()
+    try:
+        if store.running(): return None
+    finally: store.db.close()
+    def limits():
+        os.nice(15)
+        try:
+            import resource
+            resource.setrlimit(resource.RLIMIT_AS, (LEARN_LIMIT, LEARN_LIMIT))
+        except Exception: pass
+    log_file = open("data/backtest.log", "ab")
+    p = subprocess.Popen([sys.executable, "-m", "app.btjob", "--days", str(days), "--coins", str(coins)], stdout=log_file, stderr=subprocess.STDOUT,
+                         preexec_fn=limits, start_new_session=True)
+    return p.pid
+
+async def auto_learn():
+    """Weekly retraining (brief B12.5). Only after the owner has run a back test once, so a fresh install never starts a heavy job by itself."""
+    await asyncio.sleep(600)
+    while True:
+        try:
+            store = learndb.Store()
+            try: last, busy, job = store.last_finished(), store.running(), store.job()
+            finally: store.db.close()
+            if settings().get("learning_auto", True) and last and not busy and time.time() * 1000 - last > WEEK_MS:
+                params = (job or {}).get("params") or {}
+                start_job(params.get("days", 30), params.get("coins", 20))
+        except Exception as err:
+            log.warning("auto learning check: %r", err)
+        await asyncio.sleep(3600)
+
+def closed_trades(account):
+    return [{"net": float(t["net"]), "opened": t["opened"], "closed": t["closed"], "kind": t.get("kind")} for t in broker.all if t["account"] == account and t["closed"] is not None]
+
+@app.get("/learning")
+async def learning_page():
+    return page("learning")
+
+@app.get("/api/learning")
+async def api_learning(version: int | None = None):
+    now = int(time.time() * 1000)
+    store = learndb.Store()
+    try:
+        store.running()
+        versions, active, job = store.versions(), store.active(), store.job()
+        shown = store.version(version) if version else (active or (store.version(versions[0]["id"]) if versions else None))
+    finally: store.db.close()
+    ready = {a: learn.readiness(closed_trades(a), now, float(e.ACCOUNTS[a]["start"])) for a in ("A", "B")}
+    for a in ready: ready[a]["opened"] = sum(1 for t in broker.all if t["account"] == a)
+    return {"now": now, "job": job, "versions": versions, "active": active["id"] if active else None, "shown": shown["id"] if shown else None,
+            "report": shown["report"] if shown else None, "readiness": ready, "auto": settings().get("learning_auto", True),
+            "rules": {"gate_on": bool(active), "approved": len(active["rules"]["approved"]) if active else None},
+            "model": None if not shown or not shown.get("model") else {"eval": shown["model"]["eval"]}}
+
+@app.post("/api/learning/run")
+async def api_learning_run(request: Request):
+    try: body = await request.json()
+    except ValueError: body = {}
+    days = min(max(int(body.get("days", 30)), 10), 120)
+    coins = min(max(int(body.get("coins", 20)), 1), 60)
+    pid = await asyncio.to_thread(start_job, days, coins)
+    if pid is None: return bad(409, "A back test is already running.")
+    return {"ok": True, "pid": pid, "days": days, "coins": coins}
+
+@app.post("/api/learning/cancel")
+async def api_learning_cancel():
+    store = learndb.Store()
+    try:
+        j = store.running()
+        if not j: return bad(409, "No back test is running.")
+        try:
+            if j.get("pid"): os.kill(j["pid"], signal.SIGTERM)
+        except ProcessLookupError: pass
+        store.update_job(j["id"], state="cancelled", message="stopped by the owner", finished=learndb.now_ms())
+    finally: store.db.close()
+    return {"ok": True}
+
+@app.post("/api/learning/rollback")
+async def api_learning_rollback():
+    store = learndb.Store()
+    try: vid = store.rollback()
+    finally: store.db.close()
+    if vid is None: return bad(409, "There is no earlier version to go back to.")
+    return {"ok": True, "active": vid}
+
+# ---------------------------------------------------------------- history, reports, knowledge, backup (step 8)
+
+def rows_of(account):
+    return tradelog.closed_rows(broker.all, account)
+
+def check_account(account):
+    return account in ("A", "B")
+
+def filters(coin, side, result, kind, reason, strategy, days):
+    return dict(coin=coin[:20], side=side if side in ("long", "short") else "", result=result if result in ("win", "loss", "flat") else "",
+                kind=kind if kind in ("STRONG", "PRACTICE") else "", reason=reason[:30], strategy=strategy[:4], days=min(max(days, 0), 3650))
+
+@app.get("/history")
+async def history_page():
+    return page("history")
+
+@app.get("/api/history")
+async def api_history(account: str = "A", coin: str = "", side: str = "", result: str = "", kind: str = "", reason: str = "", strategy: str = "",
+                      days: int = 0, limit: int = 100, offset: int = 0):
+    if not check_account(account): return bad(404, "Unknown account")
+    now = int(time.time() * 1000)
+    rows = tradelog.pick(rows_of(account), now, **filters(coin, side, result, kind, reason, strategy, days))
+    limit, offset = min(max(limit, 1), 500), max(offset, 0)
+    return {"now": now, "rate": pkr_rate(), "account": account, "total": len(rows), "offset": offset, "rows": rows[offset:offset + limit],
+            "summary": tradelog.stats(rows, float(e.ACCOUNTS[account]["start"])), "mistakes": tradelog.tag_table(rows),
+            "open": sum(1 for t in broker.live if t["account"] == account)}
+
+@app.get("/api/history.csv")
+async def api_history_csv(account: str = "A", coin: str = "", side: str = "", result: str = "", kind: str = "", reason: str = "", strategy: str = "", days: int = 0):
+    if not check_account(account): return bad(404, "Unknown account")
+    now = int(time.time() * 1000)
+    rows = tradelog.pick(rows_of(account), now, **filters(coin, side, result, kind, reason, strategy, days))
+    name = f"trades_account_{account}_{tradelog.day_text(tradelog.pkt_day(now))}.csv"
+    return Response(tradelog.csv_text(rows, float(pkr_rate())), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+@app.get("/api/history/{trade_id}")
+async def api_history_trade(trade_id: int, account: str = "A"):
+    if not check_account(account): return bad(404, "Unknown account")
+    t = next((t for t in broker.all if t["id"] == trade_id and t["account"] == account and t["closed"] is not None and t["net"] is not None), None)
+    if t is None: return bad(404, "No finished trade with this number")
+    return {"rate": pkr_rate(), "trade": tradelog.detail(t)}
+
+@app.get("/reports")
+async def reports_page():
+    return page("reports")
+
+@app.get("/api/reports")
+async def api_reports(account: str = "A", kind: str = "daily"):
+    if not check_account(account) or kind not in ("daily", "weekly"): return bad(404, "Unknown account or kind")
+    now = int(time.time() * 1000)
+    return {"now": now, "rate": pkr_rate(), "account": account, "kind": kind, "live": reports.live(rows_of(account), signals.book.shadows, account, kind, now),
+            "list": report_store.listing(kind, account)}
+
+@app.get("/api/report")
+async def api_report(account: str = "A", kind: str = "daily", period: str = ""):
+    if not check_account(account) or kind not in ("daily", "weekly"): return bad(404, "Unknown account or kind")
+    rep = report_store.get(kind, account, period[:10])
+    if rep is None: return bad(404, "No such report")
+    return {"rate": pkr_rate(), "report": rep}
+
+@app.get("/knowledge")
+async def knowledge_page():
+    return page("knowledge")
+
+@app.get("/api/knowledge")
+async def api_knowledge():
+    store = learndb.Store()
+    try:
+        v = store.active()
+        if v is None:
+            versions = store.versions()
+            v = store.version(versions[0]["id"]) if versions else None
+    finally: store.db.close()
+    live = {a: rows_of(a) for a in ("A", "B")}
+    out = knowledge.build(v["report"] if v else None, None if not v else {"id": v["id"], "status": v["status"], "created": v["created"]}, live, signals.book.shadows)
+    return {"now": int(time.time() * 1000), **out}
+
+@app.get("/api/learning/changes")
+async def api_learning_changes():
+    store = learndb.Store()
+    try: versions = store.versions(True)
+    finally: store.db.close()
+    return {"changes": learnlog.changes(versions)}
+
+@app.get("/api/learning/export.csv")
+async def api_learning_export(version: int | None = None):
+    store = learndb.Store()
+    try:
+        v = store.version(version) if version else (store.active() or (store.version(store.versions()[0]["id"]) if store.versions() else None))
+    finally: store.db.close()
+    if v is None: return bad(404, "No rule version yet")
+    return Response(learnlog.rules_csv(v), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="rules_version_{v["id"]}.csv"'})
+
+async def auto_reports():
+    """Writes the daily and weekly reports at 00:05 Pakistan time, and any that were missed while the service was down."""
+    await asyncio.sleep(20)
+    while True:
+        try:
+            now = int(time.time() * 1000)
+            made = reports.generate(report_store, broker.all, signals.book.shadows, now)
+            if len(made) > 4:                              # first start after an update: one line, not a flood
+                signals.book.event("report", f"{len(made)} daily and weekly reports were written (days that had no report yet)", now, None, quiet=False)
+            else:
+                for kind, account, label in made:
+                    signals.book.event("report", f"{kind.capitalize()} report is ready: {label} (Account {account})", now, None, account=account, quiet=False)
+        except Exception as err:
+            log.warning("reports: %r", err)
+        await asyncio.sleep(60)
+
+async def auto_backup():
+    """One backup of the databases per Pakistan day, after 00:10 (the first check after that), keeping 7 days."""
+    await asyncio.sleep(120)
+    while True:
+        try:
+            now = int(time.time() * 1000)
+            if (now + tradelog.PKT_MS) % tradelog.DAY >= 10 * 60_000 and not backup.done_today(now_ms=now):
+                folder, copied = await asyncio.to_thread(backup.run, "data", now)
+                log.info("backup %s: %s", folder, ", ".join(copied))
+        except Exception as err:
+            log.warning("backup: %r", err)
+        await asyncio.sleep(600)
+
+@app.get("/upcoming")
+async def upcoming_page():
+    return page("upcoming")
+
+@app.get("/research")
+async def research_page():
+    return page("research")
+
+@app.get("/api/signals")
+async def api_signals(account: str = "A"):
+    """One small card per coin: signal word, score, countdown end (server clock), open P/L. Countdowns use `now` from here."""
+    if account not in ("A", "B"): return bad(404, "Unknown account")
+    now = int(time.time() * 1000)
+    return {"now": now, "cards": signals.cards(account, now), "ready": sum(1 for s in market.coins if signals.view.get(s)), "total": len(market.coins)}
+
+@app.get("/api/signal/{symbol}")
+async def api_signal(symbol: str, account: str = "A"):
+    if not known(symbol) or account not in ("A", "B"): return bad(404, "Unknown coin or account")
+    return signals.detail(symbol, account, int(time.time() * 1000))
+
+@app.get("/api/upcoming")
+async def api_upcoming():
+    now = int(time.time() * 1000)
+    return {"now": now, **signals.upcoming(now)}
+
+@app.get("/api/research")
+async def api_research():
+    return signals.research(int(time.time() * 1000))
+
+@app.get("/api/coins")
+async def coins():
+    return {"coins": market.status()["coins"]}
+
+def pkr_rate():
+    try:
+        with open("data/settings.json") as f: return json.load(f)["pkr_rate"]
+    except FileNotFoundError:
+        return 278  # owner's rate
+
+@app.get("/coin/{symbol}")
+async def coin_page(symbol: str):
+    return page("coin")
+
+def known(symbol): return symbol in market.coins or symbol in market.removed
+
+def bad(code, text): return JSONResponse({"error": text}, code)
+
+@app.get("/api/candles/{symbol}")
+async def candles(symbol: str, tf: str = "15m", end: int | None = None):
+    if not known(symbol) or tf not in chart.TF: return bad(404, "Unknown coin or timeframe")
+    try:
+        return {"bars": await chart.history(market, symbol, tf, end)}
+    except chart.Busy:
+        return bad(429, "Binance request limit is nearly used. Try again in a minute.")
+    except Exception as err:
+        log.warning("candles %s %s: %r", symbol, tf, err)
+        return bad(502, "Candles unavailable from Binance")
+
+@app.get("/api/overlays/{symbol}")
+async def chart_overlays(symbol: str, tf: str = "15m", bars: int = 499):
+    """Everything the chart can draw for the closed candles (step 5E): indicator lines, zones, gaps, patterns, arrows."""
+    if not known(symbol) or tf not in chart.TF: return bad(404, "Unknown coin or timeframe")
+    try:
+        return await overlays.get(market, symbol, tf, max(1, min(bars, overlays.PAGE * overlays.MAX_PAGES)))
+    except chart.Busy:
+        return bad(429, "Binance request limit is nearly used. Try again in a minute.")
+    except Exception as err:
+        log.warning("overlays %s %s: %r", symbol, tf, err)
+        return bad(502, "Indicators unavailable (candles could not be loaded from Binance)")
+
+@app.get("/api/coin/{symbol}")
+async def coin(symbol: str, tf: str = "15m", account: str = "A"):
+    if not known(symbol) or tf not in chart.TF or account not in ("A", "B"): return bad(404, "Unknown coin, timeframe or account")
+    now = int(time.time() * 1000)
+    bars, source = None, None
+    try:
+        bars, source = await chart.live(market, symbol, tf)
+    except Exception as err:  # chart keeps its last bars; prices below stay live
+        log.warning("live bars %s %s: %r", symbol, tf, err)
+    r = market.rules.get(symbol)
+    return {"coin": market.status()["coins"].get(symbol), "removed": market.removed.get(symbol), "bars": bars, "source": source,
+            "tick": format(r["tick"].normalize(), "f") if r else None, "rate": pkr_rate(), **broker.coin_view(account, symbol, now)}
+
+@app.get("/api/accounts")
+async def accounts():
+    rate = pkr_rate()
+    out = {"rate": rate}
+    for name in ("A", "B"):
+        s = broker.summary(name, int(time.time() * 1000))
+        out[name] = {"balance": float(s["balance"]), "today": float(s["today_pnl"]), "open": len(s["open"])}
+    return out
+
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+@app.get("/status")
+async def status():
+    return market.status()
+
+def ops_state():
+    """The numbers only the application knows, for the minute samples and /api/ping (step 10)."""
+    out = {"coins": len(market.coins) if market else 0, "delayed": None if market is None else delayed_ratio()}
+    try:
+        if broker is not None:
+            out.update(open_a=len(broker.open_trades("A")), open_b=len(broker.open_trades("B")), trades_mem=len(broker.all),
+                       opened_a=sum(1 for t in broker.all if t["account"] == "A"), opened_b=sum(1 for t in broker.all if t["account"] == "B"))
+        if signals is not None:
+            out.update(book_signals=len(signals.book.signals), shadows=len(signals.book.shadows), events=len(signals.book.events))
+    except Exception as err:
+        log.warning("ops state: %r", err)
+    return out
+
+@app.get("/api/ping")
+async def api_ping():
+    """Light health answer for watch.py (the systemd timer). From outside the password is needed like everywhere else."""
+    if monitor is None: return JSONResponse({"ok": False, "state": "starting"})
+    return monitor.ping(ops_state())
+
+@app.get("/api/ops")
+async def api_ops():
+    """What the service knows about its own health: boot, last sample, crashes, most frequent warnings and errors of the last 24 hours."""
+    if monitor is None: return JSONResponse({"ok": False, "state": "starting"})
+    return monitor.summary(ops_state())
