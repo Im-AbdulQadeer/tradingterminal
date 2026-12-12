@@ -1,0 +1,21 @@
+# Decisions
+- Step 1 uses only Python plus `websockets`; FastAPI arrives in step 2.
+- WebSocket routes /market and /public, per Binance's WebSocket Change Notice (legacy URLs retired 2026-04-23).
+- Server not confirmed yet; check.py prints system details (including systemd) to judge it.
+- Step 2A: TradFi contracts excluded except gold (XAU) and silver (XAG). Coin list refreshes every 24h and on restart.
+- Spread filter uses best bid/ask at refresh; live per-coin bid/ask comes with the paper engine (step 3).
+- Candles kept 30 days; gaps up to 7 days are refilled after reconnect. Service memory capped at 350 MB.
+- Step 2B: password is created on first visit, so it never passes through a chat. HTTPS name is 172-198-131-42.sslip.io; override with DOMAIN=...
+- Owner approved: no new trade when 24h move is above 40% either way.
+- All fills are taker market orders with 0.02% slippage estimate. Coin cooldown after 3 straight losses lasts until the next Pakistan day.
+- PKR rate 278 (owner), override with data/settings.json {"pkr_rate": N}. Today's P/L is closed trades, Pakistan day.
+- Step 4: chart history comes through the server from Binance REST (499 candles, weight 2). The newest two bars are built from stored 1m candles; Binance snapshot only if a minute is missing.
+- Step 4: Lightweight Charts 5.3.0 is stored in app/static (no CDN). 5.4.0 was only 3 days old, so 5.3.0 was used. TradingView logo link stays on and a footer link is added (its attribution rule); Apache licence file included.
+- Step 4: chart times are shifted +5 h so the axis shows Pakistan time; bars still open at Binance's UTC times (daily bar opens 05:00 PKT).
+- Step 4: GET requests that come from the server itself (no proxy header) skip the password, so check scripts work. Visitors through HTTPS still need the password.
+- Step 5 is split into 5A to 5E (see PROGRESS.md). Detectors are pure Python (no TA-Lib on the server: 0.9 GB RAM, extra install risk). Candlestick patterns will be written by hand from B5.
+- Step 5A: detectors get closed candles only (indicators.closed drops the forming bar). Value i uses candles 0..i only; tests cut off the newest candles and check that nothing older changes.
+- Step 5A: tests compare SMA, EMA, WMA, RSI, ATR, Bollinger, ADX, DI and MACD with TA-Lib (skipped when TA-Lib is not installed, so skipped on the server). SMA/EMA/WMA/RSI/ATR/Bollinger match from the first value. ADX/DI and MACD seed differently in TA-Lib, so the first values differ slightly and merge later. Ours follows Wilder, StockCharts and TradingView.
+- Step 5A: EMA starts from the simple average of the first n values. RSI of a series with no movement is 50. ADX needs 2 x 14 candles, ATR 15, EMA 200 needs 200.
+- Step 5A: swing = high above (low below) the 3 candles on each side, strictly, known 3 candles later. Equal highs are not a swing. First break after start = BOS; a close beyond the last swing against the trend = CHoCH. A wick that closes back inside is not a break (liquidity sweep comes in 5D).
+- Step 5A: the brief names these loosely, so these are my definitions (all values editable): Kernel RSI = RSI 14 smoothed with a Gaussian kernel over the last 25 candles (width 8). Hull oscillator = Hull average 21 with its slope and the distance of the close from it, both in ATR units. ATR Bands = EMA 20 +/- 2 x ATR 14, plus how many ATRs price is from the middle. Trend Levels = SuperTrend (ATR 10, multiplier 3). Daily VWAP restarts 00:00 UTC and is only meaningful below the 1d timeframe.

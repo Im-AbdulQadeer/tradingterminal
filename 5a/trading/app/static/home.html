@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paper Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--bg:#edf0f4;--card:#fff;--ink:#14202e;--dim:#5b6877;--accent:#2757c4;--up:#08764a;--down:#bd2f26}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101823;--card:#1a2534;--ink:#e8eef6;--dim:#9aa8ba;--accent:#84a9ff;--up:#50c990;--down:#ff8077}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{position:sticky;top:0;background:var(--bg);padding:12px;display:grid;gap:8px}
+.row{display:flex;justify-content:space-between;gap:8px}
+input,button{font:inherit;color:inherit;background:var(--card);border:1px solid transparent;border-radius:8px;padding:10px 14px}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+main{display:grid;gap:8px;padding:0 12px 24px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+article{background:var(--card);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:1fr auto auto;gap:2px 10px;align-items:center}
+article button{grid-row:span 2;grid-column:3;background:none;font-size:20px}
+b{font-weight:600}.price{font-size:22px;text-align:right}.up{color:var(--up)}.down{color:var(--down)}small{color:var(--dim)}small.right{text-align:right}
+</style>
+<header>
+ <div class="row"><span id="dot">Connecting</span><span id="clock"></span></div>
+ <div class="row" style="justify-content:start"><button id="A">Account A</button><button id="B">Account B</button></div>
+ <div id="bal">Balance loading</div><div id="day"></div>
+ <input id="q" type="search" placeholder="Search coin" aria-label="Search coin">
+ <div class="row" style="justify-content:start"><button id="all" aria-pressed="true">All</button><button id="pin" aria-pressed="false">Pinned</button></div>
+</header>
+<main id="list"></main>
+<script>
+const $=id=>document.getElementById(id), cards=new Map();
+let data={}, pins=new Set(), onlyPins=false;
+try{pins=new Set(JSON.parse(localStorage.pins||"[]"))}catch{}
+function card(s){
+  const a=document.createElement("article");
+  a.innerHTML='<b></b><span class="price"></span><button aria-label="Pin"></button><small></small><small class="right"></small>';
+  a.children[0].textContent=s.replace(/USDT$/,"");
+  a.children[2].onclick=e=>{e.stopPropagation();pins.has(s)?pins.delete(s):pins.add(s);try{localStorage.pins=JSON.stringify([...pins])}catch{}arrange()};
+  a.onclick=()=>location="/coin/"+s;a.style.cursor="pointer";
+  cards.set(s,a);return a;
+}
+function arrange(){
+  const q=$("q").value.trim().toUpperCase();
+  const names=Object.keys(data).filter(s=>s.includes(q)&&(!onlyPins||pins.has(s)))
+    .sort((a,b)=>pins.has(b)-pins.has(a)||(data[b].volume||0)-(data[a].volume||0));
+  $("list").replaceChildren(...names.map(s=>cards.get(s)||card(s)));
+  paint();
+}
+function paint(){
+  for(const[s,a]of cards){
+    const c=data[s];if(!c)continue;
+    const[,price,star,change,state]=a.children, v=c.change;
+    price.textContent=c.price??"Unavailable";
+    change.textContent=v==null?"24h Unavailable":(v>=0?"▲ ":"▼ ")+Math.abs(v).toFixed(2)+"% 24h";
+    change.className=v==null?"":v>=0?"up":"down";
+    state.textContent=c.delayed?"Delayed":Math.abs(v)>40?"Volatile, no new trades":"";
+    star.textContent=pins.has(s)?"★":"☆";
+  }
+}
+let first=true, money, acc="A";
+try{acc=localStorage.acc==="B"?"B":"A"}catch{}
+function showMoney(){
+  for(const k of["A","B"])$(k).ariaPressed=k===acc;
+  if(!money)return;
+  const m=money[acc], pkr=v=>Math.round(v*money.rate).toLocaleString("en-US")+" PKR";
+  $("bal").textContent=`Balance ${m.balance.toFixed(2)} USDT (${pkr(m.balance)})`;
+  $("day").textContent=`Today ${m.today>0?"▲ profit ":m.today<0?"▼ loss ":""}${m.today.toFixed(2)} USDT (${pkr(m.today)}), ${m.open} open`;
+  $("day").className=m.today>0?"up":m.today<0?"down":"";
+}
+for(const k of["A","B"])$(k).onclick=()=>{acc=k;try{localStorage.acc=k}catch{}showMoney()};
+async function tick(){
+  if(!document.hidden)try{
+    const r=await fetch("/api/coins",{signal:AbortSignal.timeout(5000)});
+    if(r.status===401){location="/login";return}
+    if(!r.ok)throw 0;
+    const next=(await r.json()).coins;
+    const a=await fetch("/api/accounts",{signal:AbortSignal.timeout(5000)});
+    if(a.ok){money=await a.json();showMoney()}
+    const changed=Object.keys(next).join()!==Object.keys(data).join();
+    data=next;
+    if(changed||(first&&Object.values(data).every(c=>c.volume))){first=!Object.values(data).every(c=>c.volume);arrange()}else paint();
+    const late=Object.values(data).filter(c=>c.delayed).length, n=Object.keys(data).length;
+    $("dot").textContent=!n?"🟡 Loading coins":late?`🟡 ${late} of ${n} delayed`:`🟢 Live, ${n} coins`;
+  }catch{$("dot").textContent="🔴 Offline, prices are old"}
+  $("clock").textContent=new Date().toLocaleTimeString("en-GB",{timeZone:"Asia/Karachi"})+" PKT";
+  setTimeout(tick,1000);
+}
+$("q").oninput=arrange;
+for(const id of["all","pin"])$(id).onclick=()=>{onlyPins=id==="pin";$("all").ariaPressed=!onlyPins;$("pin").ariaPressed=onlyPins;arrange()};
+tick();
+</script>
