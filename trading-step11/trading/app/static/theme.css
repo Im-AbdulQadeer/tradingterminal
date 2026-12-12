@@ -1,0 +1,51 @@
+/* Step 11: shared look for every page. Loaded after each page's own style. Display only. */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap");
+:root{--bg:#edf0f4;--card:#fff;--ink:#121a26;--dim:#55627a;--accent:#3a49c9;--line:#d8dee8}
+@media(prefers-color-scheme:dark){:root{--bg:#101823;--card:#19222f;--ink:#edf1f7;--dim:#9ba7ba;--accent:#93a2ff;--line:#2b3749}}
+body{line-height:1.5;padding-bottom:calc(68px + env(safe-area-inset-bottom,0px))}
+header,main,footer,body>h2{box-sizing:border-box;width:100%;max-width:1240px;margin-inline:auto}
+body>h2{padding-inline:12px}
+header{padding:16px 12px 12px;gap:10px}
+header nav{display:none}
+h1{font-size:28px;line-height:1.15;letter-spacing:-.01em}
+main{gap:14px}
+button,input,select,a.btn{box-sizing:border-box;min-height:44px;border-radius:10px;border:1px solid var(--line)}
+input[type=checkbox]{min-height:0;accent-color:var(--accent)}
+button,select{background:var(--card);cursor:pointer}
+button:not(:disabled):hover,a.btn:hover{border-color:var(--accent)}
+button[aria-pressed=true],button.go{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+section,article,.sigbar,#wrap{border:1px solid var(--line);border-radius:14px}
+main section{padding:16px}
+article{padding:14px 16px}
+article:hover{border-color:var(--accent)}
+article.buy,.sigbar.buy{border-color:var(--up);background:color-mix(in srgb,var(--up) 9%,var(--card))}
+article.sell,.sigbar.sell{border-color:var(--down);background:color-mix(in srgb,var(--down) 9%,var(--card))}
+article.hold,.sigbar.hold{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--card))}
+article.close,.sigbar.close{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,var(--card))}
+article .pin{border:0}
+.word{font-size:18px}
+.count,.sigbar .count,#price{letter-spacing:-.02em;line-height:1.15}
+#bal{font-size:20px;font-weight:600}
+#q{width:100%;max-width:420px}
+#list{grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}
+.filters button{min-height:40px;border-radius:999px}
+#wrap .tools button{min-height:36px}
+#wrap.full{border:0}
+.cards div{border-radius:12px;padding:12px 14px}
+.cards b{font-size:22px}
+th{color:var(--dim);font-weight:500;font-size:13px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line)}
+#appnav{position:fixed;z-index:8;left:0;right:0;bottom:0;display:flex;gap:2px;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+#appnav a,#appnav button{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;min-height:48px;padding:0 4px;border:0;border-radius:10px;background:none;color:var(--dim);font:600 11px "IBM Plex Sans",system-ui,sans-serif;text-decoration:none}
+#appnav [aria-current=page]{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+@media(max-width:899px){
+ #appnav .more{display:none}#ptn-link{order:1}#appnav button{order:2}
+ #appnav.open{flex-wrap:wrap}#appnav.open .more{display:flex;order:-1;flex:1 0 48%}
+}
+@media(min-width:900px){
+ body{padding:0 0 0 208px}
+ #appnav{top:0;right:auto;width:208px;box-sizing:border-box;flex-direction:column;border-top:0;border-right:1px solid var(--line);padding:16px 10px}
+ #appnav a{flex:none;justify-content:flex-start;padding:0 14px;font-size:15px}
+ #appnav button{display:none}
+}
