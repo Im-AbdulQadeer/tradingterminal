@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategies | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}</style>
+<body class="p-strategies">
+<header><h1>Strategies</h1><nav><a href="/">Home</a><a href="/upcoming">Upcoming trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<small>Every strategy has a stage. Seeded is a new idea that is not trading yet. Shadow makes paper trades only, with no live signals. Evaluation is checked against past data it was not chosen on. Deployed makes live signals. Retired is stopped for good and kept in the history, never deleted. The only way to deployed is from evaluation, after the validation passes.</small>
+<small id="note"></small></header>
+<main>
+<section><h2>All strategies</h2><div id="run" class="dim"></div><div class="scroll"><table id="strats"></table></div></section>
+<section><h2>Stage history</h2><div id="hist" class="dim"></div></section>
+<section><h2>How a strategy goes live</h2><ul>
+<li>A new strategy starts in shadow. Its paper trades are followed with live prices, exactly like the shadow of a signal.</li>
+<li>After 30 finished paper trades it goes to evaluation, and its validation starts by itself in a low-priority process on the server.</li>
+<li>The validation replays the strategy on real past Binance Futures candles, split by time into training, validation and a final test, and judges it with the same standards as the learning system. Only a pass makes it deployed.</li>
+<li>Strategies S1 to S8 started deployed. The system never retires them by itself. You can retire any strategy by hand, and a retired strategy stays retired.</li>
+<li>Paper trades are kept for 7 days, so the count here is the paper trades of the last 7 days.</li></ul></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let pro=false;try{pro=localStorage.mode==="pro"}catch{}document.body.classList.toggle("mode-pro",pro);
+const E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const pc=v=>v==null?"n/a":(v*100).toFixed(0)+"%",f2=v=>v==null?"n/a":(+v).toFixed(2);
+const when=ms=>ms?new Date(ms).toLocaleString("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})+" PKT":"n/a";
+function table(el,head,rows){const t=E("thead"),tr=E("tr");head.forEach(h=>tr.append(E("th",h)));t.append(tr);const b=E("tbody");
+  rows.forEach(r=>{const x=E("tr");r.forEach(c=>{const d=E("td");if(c&&typeof c==="object"&&c.nodeType){d.append(c)}else if(c&&typeof c==="object"){d.textContent=c.t??"";if(c.c)d.className=c.c}else d.textContent=c??"";x.append(d)});b.append(x)});el.replaceChildren(t,b)}
+async function post(path,body){const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body||{})});const j=await r.json().catch(()=>({}));if(!r.ok)alert(j.error||"Failed");return r.ok}
+function draw(j){
+  $("run").textContent=j.running.length?("Validation running now: "+j.running.join(", ")+"."):"No validation running now.";
+  const rows=j.strategies.map(s=>{
+    const btns=[];
+    if(s.stage!=="retired"){const b=E("button","Retire");b.onclick=async()=>{if(confirm("Retire "+s.id+" ("+s.name+")? It will never make a signal again, and its history stays.")){if(await post("/api/strategies/retire",{strategy:s.id}))load()}};btns.push(b)}
+    if((s.stage==="shadow"||s.stage==="evaluation")&&!j.running.includes(s.id)){const b=E("button","Start validation");b.onclick=async()=>{if(confirm("Start the validation of "+s.id+" ("+s.name+")? It runs on the server at low priority and can take a while.")){if(await post("/api/strategies/validate",{strategy:s.id}))load()}};btns.push(b)}
+    const v=s.validation;
+    return [s.id+" · "+s.name,s.tf,{t:s.stage,c:s.stage==="deployed"?"up":s.stage==="retired"?"down":s.stage==="shadow"?"dim":"warn"},
+      s.shadow_trades,s.shadow_won,pc(s.shadow_win_rate),f2(s.shadow_avg_r),s.reason||"-",when(s.updated),
+      v?(v.state==="running"?"running":v.state+" · "+(v.note||"")):"-",
+      btns.length?(()=>{const d=E("div");d.style.cssText="display:flex;gap:6px;flex-wrap:wrap";btns.forEach(b=>d.append(b));return d})():"-"];
+  });
+  table($("strats"),["Strategy","Chart","Stage","Paper trades","Won","Win","Avg R","Reason","Updated","Latest validation","Actions"],rows);
+  const hist=j.strategies.flatMap(s=>(s.history||[]).map(h=>{const d=E("div");d.style.cssText="padding:6px 0;border-bottom:1px solid var(--grid)";
+    d.append(E("div",`${s.id} · ${h.stage} · ${when(h.t)}`),E("small",h.reason||"","dim"));return d}));
+  $("hist").replaceChildren(...(hist.length?hist:[E("small","No stage change has been recorded yet.","dim")]));
+}
+async function load(){
+  try{const r=await fetch("/api/strategies",{signal:AbortSignal.timeout(8000)});if(r.status===401){location="/login";return}
+    const j=await r.json();draw(j);$("note").textContent=""}catch{$("note").textContent="Offline. Showing old data."}
+}
+load();setInterval(()=>{if(!document.hidden)load()},10000);
+</script>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reports | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}</style>
+<body class="p-reports">
+<header><h1>Reports</h1>
+<nav><a href="/">Home</a><a href="/upcoming">Upcoming trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<div class="tools"><span class="seg"><button id="A">Account A</button><button id="B">Account B</button></span><button id="mode">Simple mode</button></div>
+<div class="tools"><span class="seg"><button id="daily">Daily</button><button id="weekly">Weekly</button></span><select id="pick" aria-label="Choose a report"></select></div>
+<small>Daily reports are written at 00:05 Pakistan time, weekly reports on Monday at 00:05. A finished report is kept exactly as it was written. PKR is approximate.</small>
+<small id="note"></small></header>
+<main id="out"></main>
+<script>
+const $=id=>document.getElementById(id),E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+let acc="A",kind="daily",pro=false,rate=278,list=[],live=null,key="live";
+try{acc=localStorage.acc==="B"?"B":"A";pro=localStorage.mode==="pro";kind=localStorage.rkind==="weekly"?"weekly":"daily"}catch{}
+function setMode(){document.body.classList.toggle("mode-pro",pro);$("mode").textContent=pro?"Pro mode":"Simple mode";try{localStorage.mode=pro?"pro":"simple"}catch{}}
+$("mode").onclick=()=>{pro=!pro;setMode();show()};setMode();
+function who(){for(const k of["A","B"])$(k).setAttribute("aria-pressed",k===acc);for(const k of["daily","weekly"])$(k).setAttribute("aria-pressed",k===kind)}
+for(const k of["A","B"])$(k).onclick=()=>{acc=k;try{localStorage.acc=k}catch{}key="live";who();load()};
+for(const k of["daily","weekly"])$(k).onclick=()=>{kind=k;try{localStorage.rkind=k}catch{}key="live";who();load()};
+const cache={},ck=()=>`${acc}|${kind}|${key}`;
+async function ensure(){if(key==="live"||cache[ck()])return;const q=await fetch(`/api/report?account=${acc}&kind=${kind}&period=${encodeURIComponent(key)}`);if(q.ok)cache[ck()]=(await q.json()).report}
+$("pick").onchange=async()=>{key=$("pick").value;try{await ensure()}catch{}show()};who();
+const usd=(v,d=2)=>v==null?"n/a":(v>0?"+":"")+v.toFixed(d),pkr=v=>(v>0?"+":"")+Math.round(v*rate).toLocaleString("en-US");
+const cls=v=>v>0?"up":v<0?"down":"",pcn=v=>v==null?"n/a":(v*100).toFixed(0)+"%";
+const dur=s=>s==null?"n/a":s<90?Math.round(s)+" s":s<5400?Math.round(s/60)+" min":(s/3600).toFixed(1)+" h";
+const when=ms=>new Date(ms).toLocaleString("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})+" PKT";
+function table(head,rows){const t=E("table"),h=E("thead"),tr=E("tr");head.forEach(x=>tr.append(E("th",x)));h.append(tr);const b=E("tbody");
+  rows.forEach(r=>{const x=E("tr");r.forEach(c=>x.append(E("td",c.t??c,c.c||"")));b.append(x)});t.append(h,b);const w=E("div",null,"scroll");w.append(t);return w}
+function sec(title,...kids){const s=E("section"),h=E("h2",title);s.append(h,...kids);return s}
+function stat(s){return `${s.n} trade${s.n===1?"":"s"}`+(s.n?`, ${s.wins} won, ${s.losses} lost, net ${usd(s.net)} USDT`:"")}
+function show(){
+  const r=key==="live"?live:cache[ck()];
+  if(!r){$("out").replaceChildren(sec("No report","Choose a report above."));return}
+  const a=r.all,o=[];
+  const head=sec(r.label+(r.final?"":" (so far, not final)"),E("small",`Account ${r.account}. ${r.final?"Written at "+when(r.created)+".":"Changes every minute until the period ends."} Balance ${r.balance_start.toFixed(2)} → ${r.balance_end.toFixed(2)} USDT.`));
+  const cards=[["Net profit / loss",(a.net>0?"▲ ":a.net<0?"▼ ":"")+usd(a.net)+" USDT",cls(a.net),pkr(a.net)+" PKR (approx.)"],["Trades",String(a.n),"",`${a.wins} won, ${a.losses} lost`],["Win rate",pcn(a.win_rate),"",""],
+    ["Fees paid",a.fees.toFixed(2)+" USDT","",""],["Profit factor",a.pf==null?(a.net>0?"no loss":"n/a"):a.pf.toFixed(2),"",""],["Worst drawdown",a.max_dd.toFixed(2)+" USDT","",a.max_dd_pct.toFixed(1)+"%"]];
+  const c=E("div",null,"cards");cards.forEach(([t,v,k,d])=>{const x=E("div");x.append(E("small",t),E("b",v,k));if(d)x.append(E("small",d));c.append(x)});head.append(c);
+  if(r.limit_hit)head.append(E("div","▼ The daily loss limit ("+r.daily_limit+" USDT) was reached. New entries stopped for the rest of that day.","warn"));
+  o.push(head);
+  const best=r.best_coin,worst=r.worst_coin,cw=E("div",null,"grid2");
+  cw.append(E("div",best?`Best coin: ${best.key.replace("USDT","")}, ${usd(best.net)} USDT in ${best.n} trade${best.n===1?"":"s"}`:"Best coin: no coin made a profit.",best?"up":"dim"),
+            E("div",worst?`Worst coin: ${worst.key.replace("USDT","")}, ${usd(worst.net)} USDT in ${worst.n} trade${worst.n===1?"":"s"}`:"Worst coin: no coin lost money.",worst?"down":"dim"));
+  o.push(sec("Best and worst coin",cw));
+  if(r.kind==="daily"&&(r.worst||[]).length)o.push(sec("Worst 5% of the day",table(["Trade","Net USDT","Why it lost","Mistake"],r.worst.map(w=>[`${w.symbol.replace("USDT","")} · ${w.side}`,{t:usd(w.net),c:"down"},w.reason_text,w.mistake||"none tagged"])),
+    E("small","The trades that hurt most today: the worst 5% of the day's losing trades. The mistake is the tag the trade earned at entry, where one applies.")));
+  const ul=E("ul");r.lessons.forEach(l=>ul.append(E("li",l)));
+  o.push(sec("Lessons",E("small","Counted from the trades of this period only. A short period holds few trades, so treat a lesson as a hint, not a proof."),ul));
+  if(r.kind==="weekly"&&r.days.length)o.push(sec("Day by day",table(["Day","Trades","Net USDT"],r.days.map(d=>[d.label,d.n,{t:usd(d.net),c:cls(d.net)}]))));
+  o.push(sec("Strong and practice trades",table(["Kind","Trades","Win rate","Net USDT","Profit factor"],[["STRONG",r.strong],["PRACTICE",r.practice]].map(([n,s])=>[n,s.n,pcn(s.win_rate),{t:usd(s.net),c:cls(s.net)},s.pf==null?(s.n&&s.net>0?"no loss":"n/a"):s.pf.toFixed(2)])),
+    E("small","STRONG trades are the main signals. PRACTICE trades are for learning and are counted separately.")));
+  const sh=r.shadow,pr=sec("Setups nobody traded (shadow tracking)",table(["Kind","Finished","Win rate","Average R"],["STRONG","PRACTICE"].map(k=>[k,sh[k].n,pcn(sh[k].win_rate),sh[k].avg_r==null?"n/a":sh[k].avg_r.toFixed(2)])),E("small","Every setup is followed without any balance, even when a limit stopped real trades. R already includes fees and slippage."));
+  o.push(pr);
+  const byc=sec("Results by coin",a.n?table(["Coin","Trades","Won","Net USDT"],r.by_coin.map(x=>[x.key.replace("USDT",""),x.n,x.wins,{t:usd(x.net),c:cls(x.net)}])):E("small","No trades.","dim"));
+  o.push(byc);
+  if(pro){
+    const s2=sec("Results by strategy",a.n?table(["Strategy","Trades","Won","Net USDT"],r.by_strategy.map(x=>[x.key,x.n,x.wins,{t:usd(x.net),c:cls(x.net)}])):E("small","No trades.","dim"));
+    const s3=sec("How trades ended",a.n?table(["Closed by","Trades","Net USDT"],r.exits.map(x=>[x.key,x.n,{t:usd(x.net),c:cls(x.net)}])):E("small","No trades.","dim"));
+    const s4=sec("Mistake tags",r.mistakes.length?table(["Mistake","In losing trades","In winning trades"],r.mistakes.map(x=>[x.text,x.n_loss,x.n_win])):E("small","No mistake tag found.","dim"),E("small","Tags need facts saved when the trade opened. Older trades have fewer tags."));
+    o.push(s2,s3,s4);
+  }
+  $("out").replaceChildren(...o);
+}
+async function load(){
+  try{
+    const r=await fetch(`/api/reports?account=${acc}&kind=${kind}`,{signal:AbortSignal.timeout(10000)});if(r.status===401){location="/login";return}if(!r.ok)throw 0;
+    const j=await r.json();rate=j.rate;live=j.live;list=j.list;
+    const sel=$("pick");sel.replaceChildren(new Option(kind==="daily"?"Today so far":"This week so far","live"),...list.map(x=>new Option(x.label+` (${x.n} trade${x.n===1?"":"s"}, ${usd(x.net)} USDT)`,x.period)));
+    if(key!=="live"&&!list.some(x=>x.period===key))key="live";sel.value=key;
+    await ensure();$("note").textContent="";show();
+  }catch{$("note").textContent="Offline. Showing old data."}
+}
+load();setInterval(()=>{if(!document.hidden&&key==="live")load()},30000);
+</script>
