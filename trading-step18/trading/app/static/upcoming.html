@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Upcoming trades | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}
+/* step 18: the signal card. Written for this page only; the colours come from the theme (dark and light). */
+.p-upcoming article.sc{display:grid;gap:12px;padding:16px;align-content:start;--tone:var(--up)}
+.p-upcoming article.sc.short{--tone:var(--down)}
+.p-upcoming article.sc.forming{--tone:var(--accent)}
+.sc-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.sc-id{display:grid;gap:6px;min-width:0}
+.sc-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.sc-name b{font-size:22px;line-height:1.1;font-weight:800;letter-spacing:-.02em}
+.sc-name i{font-style:normal;font-size:13px;color:var(--dim);font-weight:600}
+.sc-side{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:999px;font-size:12.5px;font-weight:800;letter-spacing:.03em;color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent);border:1px solid color-mix(in srgb,var(--tone) 30%,transparent)}
+.sc-tags{display:flex;flex-wrap:wrap;gap:6px}
+.sc-tag{padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;color:var(--dim);background:var(--card2);border:1px solid var(--line);white-space:nowrap}
+.sc-tag.hot{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.sc-tag.warn{color:var(--warn)}
+.sc-clock{flex:none;display:grid;justify-items:center;gap:3px}
+.sc-ring{--p:100;width:74px;height:74px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--tone) calc(var(--p) * 1%),var(--line) 0)}
+.sc-ring>span{width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:var(--card);font-weight:800;font-size:17px;letter-spacing:-.02em}
+.p-upcoming article.sc .sc-ring .count{font-size:17px}
+.sc-ring.low{--tone:var(--warn)}
+.sc-ring.low>span{color:var(--warn)}
+.sc-clock small{font-size:11px;text-align:center;line-height:1.2;max-width:86px}
+.sc-wait{width:74px;height:74px;border-radius:50%;display:grid;place-items:center;text-align:center;font-size:11.5px;font-weight:800;line-height:1.2;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px dashed color-mix(in srgb,var(--accent) 50%,transparent);padding:6px}
+.sc-ladder{position:relative;height:44px;margin:0 6px}
+.sc-ladder .tr{position:absolute;left:0;right:0;top:14px;height:8px;border-radius:99px;background:var(--grid);overflow:hidden}
+.sc-ladder .tr i{position:absolute;top:0;bottom:0}
+.sc-ladder .risk{background:color-mix(in srgb,var(--down) 70%,transparent)}
+.sc-ladder .gain{background:color-mix(in srgb,var(--up) 70%,transparent)}
+.sc-ladder .zone{position:absolute;top:9px;height:18px;border-radius:6px;background:color-mix(in srgb,var(--accent) 22%,transparent);border:1px solid var(--accent)}
+.sc-ladder .pin{position:absolute;top:10px;width:0;height:16px}
+.sc-ladder .pin::before{content:"";position:absolute;left:-1.5px;top:0;width:3px;height:16px;border-radius:2px;background:var(--ink)}
+.sc-ladder .pin span{position:absolute;top:19px;left:0;transform:translateX(-50%);font-size:10.5px;font-weight:800;letter-spacing:.04em;color:var(--dim);white-space:nowrap}
+.sc-ladder .pin.sl::before{background:var(--down)}.sc-ladder .pin.tp::before{background:var(--up)}.sc-ladder .pin.en::before{background:var(--accent)}
+.sc-ladder .pin.sl span{color:var(--down)}.sc-ladder .pin.tp span{color:var(--up)}.sc-ladder .pin.en span{color:var(--accent)}
+.sc-need{padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--accent) 9%,transparent);border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);font-size:13.5px;line-height:1.45}
+.sc-need b{color:var(--accent)}
+.sc-grid{display:grid;grid-template-columns:1fr;gap:0;margin:0;border-top:1px solid var(--line)}
+.sc-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.sc-k{font-size:13px;color:var(--dim);font-weight:600;flex:none}
+.sc-v{display:grid;justify-items:end;text-align:right;min-width:0;overflow-wrap:anywhere}
+.sc-v b{font-size:15px;font-weight:800}
+.sc-v small{font-size:11.5px}
+.sc-why{margin:0;font-size:13px;line-height:1.5;color:var(--dim)}
+.sc-more{border-top:1px solid var(--line);padding-top:8px}
+.sc-more summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--accent);list-style:none;padding:4px 0;min-height:28px}
+.sc-more summary::-webkit-details-marker{display:none}
+.sc-more summary::before{content:"+ "}
+.sc-more[open] summary::before{content:"\2212  "}
+.sc-more .sc-grid{border-top:0;margin-top:4px}
+.sc-parts{display:flex;flex-wrap:wrap;gap:5px;padding-top:8px}
+.sc-parts span{font-size:11.5px;padding:2px 8px;border-radius:8px;background:var(--card2);color:var(--dim)}
+.sc-parts b{color:var(--ink);font-weight:700}
+.sc-note{font-size:11.5px;color:var(--dim);margin:0;line-height:1.45}
+@media (min-width:520px){.sc-grid.two{grid-template-columns:1fr 1fr;column-gap:22px}}
+</style>
+<body class="p-upcoming">
+<header><h1>Upcoming trades</h1><nav><a href="/">Home</a><a href="/upcoming">Upcoming trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<small>Setups that are forming but have not triggered yet, and practice trades that are open for entry. Sorted by score. Every number on a card comes from the signal itself. Nothing here is a promise of profit.</small><small id="note"></small></header>
+<h2 id="h1">Forming setups</h2><main id="list"></main>
+<h2 id="h2">Practice signals (entry time left)</h2><main id="prac"></main>
+<script src="/static/timers.js?v=1"></script>
+<script>
+const $=id=>document.getElementById(id);let off=0,pro=false;try{pro=localStorage.mode==="pro"}catch{}document.body.classList.toggle("mode-pro",pro);
+const E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const mmss=ms=>{const t=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")};
+const num=v=>v!=null&&v!==""&&isFinite(+v);
+/* a price in at most 6 significant digits, without a cut-off in whole numbers like 100500 */
+const p=v=>{if(!num(v))return"Unavailable";let s=(+v).toPrecision(6);if(/e/i.test(s))s=String(+v);if(s.includes("."))s=s.replace(/0+$/,"").replace(/\.$/,"");return s};
+const per=(o,f)=>Object.entries(o||{}).map(([a,v])=>a+" "+f(v)).join(" · ")||"Unavailable";
+/* distance between two prices in percent of the first (only from numbers the signal has) */
+const dist=(a,b)=>num(a)&&num(b)&&+a!==0?Math.abs(+b-+a)/Math.abs(+a)*100:null;
+const pct=(v,sign)=>v==null?"":sign+(v<10?v.toFixed(2):v.toFixed(1))+"%";
+const open=new Set();                       // cards whose "More detail" is open: kept when the list is redrawn
+const keyOf=(x,live)=>live?"s"+x.id:["f",x.symbol,x.strategy,x.side,x.tf].join("|");
+
+/* a small picture of the plan: stop, entry zone, entry and target on one line (only the prices the signal has) */
+function ladder(x,live){
+  const pts=[x.stop,x.target,x.entry].filter(num).map(Number);
+  if(pts.length<3||(live&&!(num(x.zone_lo)&&num(x.zone_hi))))return null;
+  if(live)pts.push(+x.zone_lo,+x.zone_hi);
+  const lo=Math.min(...pts),hi=Math.max(...pts);if(!(hi>lo))return null;
+  const at=v=>(5+(+v-lo)/(hi-lo)*90).toFixed(2);
+  const L=E("div",null,"sc-ladder"),tr=E("div",null,"tr");
+  const seg=(a,b,c)=>{const i=E("i",null,c),l=Math.min(at(a),at(b)),w=Math.abs(at(a)-at(b));i.style.left=l+"%";i.style.width=w+"%";return i};
+  tr.append(seg(x.stop,x.entry,"risk"),seg(x.entry,x.target,"gain"));L.append(tr);
+  if(live){const z=E("div",null,"zone");z.style.left=at(x.zone_lo)+"%";z.style.width=Math.max(1.5,at(x.zone_hi)-at(x.zone_lo))+"%";L.append(z)}
+  for(const [v,c,t] of [[x.stop,"sl","STOP"],[x.entry,"en","ENTRY"],[x.target,"tp","TARGET"]]){const n=E("div",null,"pin "+c);n.style.left=at(v)+"%";n.append(E("span",t));L.append(n)}
+  return L;
+}
+function row(k,v,sub,cls){const r=E("div",null,"sc-row"),b=E("span",null,"sc-v");b.append(E("b",v,cls));if(sub)b.append(E("small",sub));r.append(E("span",k,"sc-k"),b);return r}
+function grid(rows,two){const g=E("div",null,"sc-grid"+(two?" two":""));g.append(...rows);return g}
+
+/* the card of one setup: live = a signal open for entry (has a zone and a countdown), else a forming setup */
+function card(x,live){
+  const long=x.side==="long",coin=x.symbol.replace(/USDT$/,"");
+  const a=E("article","", "sc "+(long?"long":"short")+(live?"":" forming"));
+  a.onclick=e=>{if(!e.target.closest("details"))location="/coin/"+x.symbol};
+
+  /* top: coin, side, chart, score and the entry countdown beside them */
+  const top=E("div",null,"sc-top"),id=E("div",null,"sc-id"),nm=E("div",null,"sc-name");
+  nm.append(E("b",coin),E("i","/USDT"),E("span",(long?"▲ BUY · LONG":"▼ SELL · SHORT"),"sc-side"));
+  const tags=E("div",null,"sc-tags");
+  tags.append(E("span",x.tf+" chart","sc-tag"),E("span","Score "+x.score,"sc-tag hot"));
+  if(live){tags.append(E("span",x.kind==="STRONG"?"STRONG":"PRACTICE","sc-tag"));if(x.fast)tags.append(E("span","FAST","sc-tag warn"));if(x.practice_only)tags.append(E("span","practice-only strategy","sc-tag"))}
+  else tags.append(E("span","FORMING","sc-tag"));
+  tags.append(E("span",x.name,"sc-tag"));
+  id.append(nm,tags);
+  const clock=E("div",null,"sc-clock");
+  if(live){
+    const ring=E("div",null,"sc-ring"),c=E("span",mmss(x.expires-(Date.now()+off)),"count");c.dataset.e=x.expires;c.dataset.w=(x.window_s||0)*1000;
+    const w=E("span");w.append(c);ring.append(w);clock.append(ring,E("small","entry time left","dim"));
+  }else{clock.append(E("div","Waiting for trigger","sc-wait"))}
+  top.append(id,clock);a.append(top);
+
+  if(!live&&x.need){const n=E("div",null,"sc-need");n.append(E("b","Still needed: "),document.createTextNode(x.need));a.append(n)}
+  const lad=ladder(x,live);if(lad)a.append(lad);
+
+  /* the plan: entry zone, leverage, target, stop loss, reward to risk, liquidation */
+  const gain=dist(x.entry,x.target),risk=dist(x.entry,x.stop);
+  const rows=[
+    live?row("Entry zone",p(x.zone_lo)+" – "+p(x.zone_hi),"entry price "+p(x.entry)):row("Entry (if it triggers)",p(x.entry),num(x.key_price)?"key price "+p(x.key_price):""),
+    row("Leverage",per(x.leverage,v=>v+"x")),
+    row("Target",p(x.target),gain==null?"":pct(gain,"+")+" from entry","up"),
+    row("Stop loss",p(x.stop),risk==null?"":pct(risk,"−")+" from entry","down"),
+    row("Reward to risk",num(x.rr_net)?(+x.rr_net).toFixed(2):"Unavailable","after fees"+(live&&num(x.rr)?" · "+(+x.rr).toFixed(2)+" before fees":"")),
+    row("Liquidation",per(x.liquidation,p),"estimate")];
+  a.append(grid(rows,true));
+
+  const ch=Timers.chips(x.timers);   // expected-close chip (step 17); the entry time is the big countdown above, so only the "forming" chips repeat it
+  if(ch){if(live)for(const c of [...ch.querySelectorAll('.tchip[data-k="entry"]')])c.remove();if(ch.children.length)a.append(ch)}
+  if(x.reason)a.append(E("p",x.reason,"sc-why"));
+
+  /* more detail: only things worked out from the numbers above or already on the signal */
+  const d=E("details",null,"sc-more"),k=keyOf(x,live);d.open=open.has(k);
+  d.addEventListener("toggle",()=>{d.open?open.add(k):open.delete(k)});
+  d.append(E("summary","More detail"));
+  const more=[];
+  if(live){
+    if(x.window_s)more.push(row("Entry window",mmss(x.window_s*1000)+" in all","time to enter, counted by the server"));
+    if(x.expected_text)more.push(row("Expected trade length",x.expected_text,x.max_hold_text?"closed at the latest after "+x.max_hold_text:""));
+    if(x.trigger)more.push(row("What triggered it",String(x.trigger)));
+  }
+  const lev=x.leverage||{};
+  if(gain!=null&&risk!=null)for(const ac of Object.keys(lev)){const L=+lev[ac];if(L>0)more.push(row("Account "+ac+" on margin",pct(gain*L,"+")+" / "+pct(risk*L,"−"),"at "+L+"x, target / stop, before fees"))}
+  if(more.length)d.append(grid(more,true));
+  if(Array.isArray(x.parts)&&x.parts.length){
+    const sp=E("div",null,"sc-parts");
+    for(const t of x.parts){const s=E("span",t.name+" ");s.append(E("b",t.points+"/"+t.max));sp.append(s)}
+    d.append(E("p","Score "+x.score+" of 100, point by point:","sc-note"),sp);
+  }
+  d.append(E("p","A plan from the signal's own numbers, not a promise. Percent figures are the distance from the entry price; on margin they are that distance times the leverage.","sc-note"));
+  a.append(d);
+  return a;
+}
+async function tick(){
+  if(!document.hidden)try{
+    const r=await fetch("/api/upcoming",{signal:AbortSignal.timeout(5000)});
+    if(r.status===401){location="/login";return}
+    const j=await r.json();off=j.now-Date.now();Timers.off=off;
+    $("h1").textContent="Forming setups"+(j.items.length?" ("+j.items.length+")":"");
+    $("h2").textContent="Practice signals (entry time left)"+(j.practice.length?" ("+j.practice.length+")":"");
+    $("list").replaceChildren(...j.items.map(x=>card(x,false)));
+    if(!j.items.length)$("list").replaceChildren(E("small","No setup is forming right now. This page fills as coins finish their analysis."));
+    $("prac").replaceChildren(...j.practice.map(x=>card(x,true)));
+    if(!j.practice.length)$("prac").replaceChildren(E("small","No practice signal is open for entry."));
+    $("note").textContent="";
+  }catch{$("note").textContent="Offline. Showing old data."}
+  setTimeout(tick,2000);
+}
+/* the countdown beside each signal: server clock, turns amber for the last 30 seconds, the ring shows how much of the entry window is left */
+setInterval(()=>{for(const c of document.querySelectorAll(".count[data-e]")){
+  const left=+c.dataset.e-(Date.now()+off),w=+c.dataset.w,ring=c.closest(".sc-ring");
+  c.textContent=mmss(left);
+  if(ring){ring.style.setProperty("--p",w>0?Math.max(0,Math.min(100,left/w*100)).toFixed(1):100);ring.classList.toggle("low",left<=30000)}}},250);
+tick();
+</script>

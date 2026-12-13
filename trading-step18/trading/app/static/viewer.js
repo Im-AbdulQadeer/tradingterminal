@@ -1,0 +1,58 @@
+/* Menu for viewer accounts (step 14). Used instead of ui.js and notify.js on every page a viewer opens:
+   the menu has only the pages a viewer may see, a Notifications page (step 18, drawn by valerts.js), a Log out button and no install prompt.
+   Text can be selected and copied here, so a viewer can copy a trade plan into their own Binance. */
+(function () {
+  'use strict';
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); });
+  var here = location.pathname, root = document.documentElement, nav = document.createElement('nav');
+  nav.id = 'appnav';
+  nav.setAttribute('aria-label', 'Main menu');
+  [['/', 'Home'], ['/upcoming', 'Upcoming'], ['/history', 'History'], ['/research', 'Research', 1], ['/reports', 'Reports', 1], ['/notifications', 'Notifications', 1], ['/about', 'About', 1]].forEach(function (p) {
+    var a = document.createElement('a');
+    a.href = p[0];
+    a.textContent = p[1];
+    if (p[2]) a.className = 'more';
+    if (here === p[0] || (p[0] === '/' && here.indexOf('/coin/') === 0)) a.setAttribute('aria-current', 'page');
+    nav.appendChild(a);
+  });
+
+  var out = document.createElement('a');
+  out.href = '/login?as=viewer';
+  out.id = 'vlogout';
+  out.className = 'more';
+  out.textContent = 'Log out';
+  out.style.setProperty('--i', 'url("data:image/svg+xml,' + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M9 21H5V3h4M16 17l5-5-5-5M21 12H9'/></svg>") + '")');
+  out.onclick = function (e) {
+    e.preventDefault();
+    fetch('/logout', { method: 'POST' }).catch(function () {}).then(function () { location.href = '/login?as=viewer'; });
+  };
+  nav.appendChild(out);
+
+  var theme = document.createElement('button');
+  theme.type = 'button';
+  theme.id = 'themebtn';
+  theme.className = 'more';
+  function paint() {
+    var light = root.dataset.theme === 'light';
+    theme.textContent = light ? 'Dark' : 'Light';
+    theme.setAttribute('aria-label', light ? 'Switch to dark theme' : 'Switch to light theme');
+    theme.title = theme.getAttribute('aria-label');
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = light ? '#eef1f8' : '#080c17'; });
+  }
+  theme.onclick = function () {
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+    try { localStorage.setItem('theme', root.dataset.theme); } catch (e) {}
+    paint();
+    window.dispatchEvent(new Event('themechange'));
+  };
+  paint();
+  nav.appendChild(theme);
+
+  var more = document.createElement('button');
+  more.type = 'button';
+  more.textContent = 'More';
+  more.setAttribute('aria-expanded', 'false');
+  more.onclick = function () { more.setAttribute('aria-expanded', nav.classList.toggle('open')); };
+  nav.appendChild(more);
+  document.body.prepend(nav);
+})();
