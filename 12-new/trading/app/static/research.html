@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Research live | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}</style>
+<body class="p-research">
+<header><h1>Research live</h1><nav><a href="/">Home</a><a href="/upcoming">Upcoming trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<small>What the system is checking and doing right now. Times are Pakistan time (PKT). News is read from free public feeds; a headline alone never opens a trade.</small></header>
+<main>
+ <section><h2>Status</h2><div id="status"></div></section>
+ <section><h2>Scheduled US news</h2><div id="macro"></div></section>
+ <section><h2>Live feed</h2><div id="feed"></div></section>
+ <section><h2>Latest news</h2><div id="news"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const pkt=ms=>new Date(ms).toLocaleString("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+const line=(a,b,c)=>{const d=E("div",null,"line");d.append(E("small",a),E("span",b,c));return d};
+async function tick(){
+  if(!document.hidden)try{
+    const r=await fetch("/api/research",{signal:AbortSignal.timeout(6000)});
+    if(r.status===401){location="/login";return}
+    const j=await r.json(), tr={up:"up",down:"down"};
+    const s=[line("Coins analysed",`${j.ready} of ${j.coins}`),line("Bitcoin 1 hour trend",j.btc==="up"?"▲ up":j.btc==="down"?"▼ down":"sideways or unclear",tr[j.btc]),
+      line("Open signals",String(j.active)),line("Practice score floor today (Account A)",String(j.floor)),
+      line("Fear and Greed index",j.fng?`${j.fng.value} (${j.fng.label})`:"Unavailable"),
+      ...["STRONG","PRACTICE"].map(k=>{const x=j.shadow[k];return line(`${k==="STRONG"?"Strong":"Practice"} setups followed without money`,`${x.n} finished`+(x.win_rate!=null?`, ${Math.round(x.win_rate*100)}% reached the target first, average ${x.avg_r.toFixed(2)} R after costs`:""))}),
+      line("News last read",j.news_updated?pkt(j.news_updated)+" PKT":"Unavailable")];
+    for(const e of j.news_errors)s.push(E("small","Source problem: "+e,"dim"));
+    $("status").replaceChildren(...s);
+    $("macro").replaceChildren(...(j.macro.length?j.macro.map(m=>{const d=E("div");d.append(E("b",m.name),E("br"),E("small",pkt(m.t)+" PKT"+(m.estimate?" (usual date, estimate)":"")+" · "+m.source));return d}):[E("small","None known.")]),
+      E("small","New trades pause 15 minutes before a release. US CPI dates can be added in data/events.json.","dim"));
+    $("feed").replaceChildren(...(j.events.length?j.events.map(e=>{const d=E("div");d.append(E("small",pkt(e.t)+" PKT"+(e.quiet?" · quiet":"")),E("br"),E("span",e.text));return d}):[E("small","Nothing yet.")]));
+    $("news").replaceChildren(...(j.news.length?j.news.map(n=>{const d=E("div"),a=document.createElement("a");a.textContent=n.title;if(/^https:\/\//.test(n.link)){a.href=n.link;a.target="_blank";a.rel="noopener"}
+      d.append(a,E("br"),E("small",`${n.source} · ${pkt(n.t)} PKT · `+(n.tone==="positive"?"▲ positive":n.tone==="negative"?"▼ negative":"neutral")+(n.coins.length?" · "+n.coins.join(", "):"")+" · importance "+n.importance));return d}):[E("small","News is Unavailable right now.")]));
+  }catch{}
+  setTimeout(tick,3000);
+}
+tick();
+</script>

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learning | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}</style>
+<body class="p-learning">
+<header><h1>Learning</h1><nav><a href="/">Home</a><a href="/upcoming">Upcoming trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<small>The system replays real past Binance Futures candles through the same rules that trade live, with fees, slippage and funding, and keeps only the rules that still earn money on data they were not chosen on. A past result is never a promise of future profit.</small>
+<small id="note"></small></header>
+<main>
+<section><div class="row"><h2>Back test</h2><span id="gate" class="pill"></span></div>
+<div id="gatetext" class="dim"></div>
+<div class="tools"><label>Days <select id="days"><option>30</option><option>60</option><option>90</option></select></label>
+<label>Coins <select id="coins"><option>10</option><option selected>20</option><option>30</option></select></label>
+<button class="go" id="run">Start back test</button><button id="cancel" hidden>Stop</button><button id="back">Go back to the earlier version</button></div>
+<div id="job"></div><div class="bar" id="barwrap" hidden><i id="bar" style="width:0"></i></div>
+<small>The test runs on the server at low priority and can take from minutes to hours (30 days of 20 coins is a long job on a small server). You can close this page. Every finished coin is kept. It repeats by itself every 7 days after the first run.</small></section>
+
+<section><h2>Readiness of each sub-terminal</h2><div id="ready" class="dim"></div></section>
+
+<section><div class="row"><h2>What the last test found</h2><small id="which"></small></div><div id="verdict"></div></section>
+
+<section><h2>Strategies</h2><div class="scroll"><table id="strats"></table></div></section>
+
+<section><h2>Lessons from mistakes</h2><div id="lessons" class="dim"></div></section>
+
+<section><h2>Win chance (estimate)</h2><div id="model" class="dim"></div></section>
+
+<section class="pro"><h2>Rule groups (strategy, chart, market condition, coin group)</h2>
+<div class="tools"><label><input type="checkbox" id="onlyok" checked> only approved</label></div><div class="scroll"><table id="groups"></table></div></section>
+<section class="pro"><h2>Results by score</h2><div class="scroll"><table id="bands"></table></div><small>If a higher score really means better trades, results should improve from top to bottom.</small></section>
+<section class="pro"><h2>What each score part is worth</h2><div class="scroll"><table id="parts"></table></div><small>Evidence only. Score weights are not changed by this table.</small></section>
+<section class="pro"><h2>Results by coin</h2><div class="scroll"><table id="coinsT"></table></div></section>
+
+<section><div class="row"><h2>What changed between versions</h2><a id="exp" class="pill" href="/api/learning/export.csv" style="color:var(--accent);text-decoration:none">Download the rules (CSV)</a></div>
+<div id="changes" class="dim"></div><small>Each version is compared with the version that was active before it. A rejected version shows what it would have changed. The numbers are from the untouched final test period of that version's own back test, so different versions are not tested on the same days.</small></section>
+<section><h2>Versions</h2><div id="versions" class="dim"></div></section>
+<section><h2>Limits of this test (read once)</h2><ul>
+<li>History has no order book, open interest or news. Those score points count as "Unavailable", so a historical score is up to 16 points lower than a live score.</li>
+<li>Candles are 5 minutes long. Inside one candle the order of events is unknown, so when stop and target are both inside one candle the stop counts.</li>
+<li>The 1 minute scalp strategy (S8) needs 1 minute history and is not back tested. It stays a practice strategy.</li>
+<li>Every signal is followed as a shadow trade with 10 USDT margin and 3x leverage (sub-terminal A sizing), even if another trade on the same coin was still open.</li>
+<li>Only groups that earn money after costs on training data and again on newer data may make STRONG signals. If none qualify, you will see that here.</li></ul></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let pro=false,view=null,last=null;try{pro=localStorage.mode==="pro"}catch{}document.body.classList.toggle("mode-pro",pro);
+const E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const pc=v=>v==null?"n/a":(v*100).toFixed(0)+"%",f2=v=>v==null?"n/a":(+v).toFixed(2),f3=v=>v==null?"n/a":(+v).toFixed(3);
+const pf=s=>s.n===0?"n/a":s.pf==null?(s.net>0?"no loss":"n/a"):s.pf.toFixed(2);
+const dur=s=>s==null?"n/a":s<90?Math.round(s)+" s":s<5400?Math.round(s/60)+" min":(s/3600).toFixed(1)+" h";
+const when=ms=>ms?new Date(ms).toLocaleString("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})+" PKT":"n/a";
+const day=ms=>new Date(ms).toLocaleDateString("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"short",year:"numeric"});
+function table(el,head,rows,cls){const t=E("thead"),tr=E("tr");head.forEach(h=>tr.append(E("th",h)));t.append(tr);const b=E("tbody");
+  rows.forEach(r=>{const x=E("tr");r.forEach((c,i)=>{const d=E("td",c.t??c);if(c.c)d.className=c.c;x.append(d)});b.append(x)});el.replaceChildren(t,b)}
+const sc=(s)=>({t:s.net.toFixed(2),c:s.net>0?"up":s.net<0?"down":""});
+async function post(path,body){const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body||{})});const j=await r.json().catch(()=>({}));if(!r.ok)alert(j.error||"Failed");return r.ok}
+$("run").onclick=async()=>{$("run").disabled=true;await post("/api/learning/run",{days:+$("days").value,coins:+$("coins").value});load()};
+$("cancel").onclick=async()=>{if(confirm("Stop the running back test?")){await post("/api/learning/cancel");load()}};
+$("back").onclick=async()=>{if(confirm("Make the earlier rule version the active one again?")){await post("/api/learning/rollback");load()}};
+$("onlyok").onchange=()=>last&&draw(last);
+function draw(j){
+  last=j;const job=j.job,run=job&&job.state==="running";
+  $("gate").textContent=j.rules.gate_on?"RULES ON":"STARTER RULES";$("gate").className="pill "+(j.rules.gate_on?"up":"warn");
+  $("gatetext").textContent=j.rules.gate_on?`Version ${j.active} is active: ${j.rules.approved} rule groups may make STRONG signals. Every other group can only make PRACTICE trades.`:
+    "No version has passed the tests yet, so the starter strategies S1 to S7 still work as in step 6 (their results are not proven). The first version that earns money after costs on unseen data switches the rules on.";
+  $("run").disabled=!!run;$("cancel").hidden=!run;$("back").disabled=!j.versions.some(v=>v.status==="retired");
+  $("barwrap").hidden=!run;
+  if(job){const p=job.params||{};$("job").replaceChildren(E("b",run?"Running: "+(job.message||""):job.state==="done"?"Last test finished "+when(job.finished):"Last test "+job.state+(job.message?": "+job.message:"")),
+    E("small",`${p.coins||"?"} coins, ${p.days||"?"} days. Signals ${job.counts?.signals??0}, trades opened ${job.counts?.entered??0}, expired ${job.counts?.expired??0}, cancelled ${job.counts?.cancelled??0}, skipped ${job.counts?.skipped??0}.`),
+    ...(job.errors||[]).slice(0,4).map(x=>E("small","Note: "+x,"warn")));
+    if(run)$("bar").style.width=Math.min(100,(job.done/Math.max(1,job.total))*100)+"%"}
+  else $("job").replaceChildren(E("small","No back test has run yet. Press Start back test."));
+  $("ready").replaceChildren(...["A","B"].map(a=>{const r=j.readiness[a],d=E("div");d.style.cssText="display:grid;gap:3px;margin-bottom:6px";
+    const h=E("div",null,"row");h.append(E("b","Sub-terminal "+a),E("span",r.status,"pill "+(r.status==="TRAINED"?"up":"warn")));d.append(h);
+    r.checks.forEach(c=>d.append(E("small",(c.ok?"✔ ":"✘ ")+c.name+": "+c.value,c.ok?"up":"dim")));return d}));
+  const rp=j.report;
+  if(!rp){["verdict","lessons","model","versions"].forEach(i=>$(i).textContent="Nothing to show yet.");$("which").textContent="";return}
+  $("which").textContent=`version ${j.shown} · ${day(rp.start)} to ${day(rp.end)}`;
+  const o=rp.overall,ev=rp.evaluated,ap=rp.approved.length,v=E("div");v.style.cssText="display:grid;gap:5px";
+  v.append(E("b",ap?`${ap} rule group${ap>1?"s":""} passed training and validation.`:"No rule group passed the tests. That is the honest result of this run.",ap?"up":"down"));
+  v.append(E("div",`${rp.coins} coins, ${rp.n_trades} simulated trades after all costs: win rate ${pc(o.win_rate)}, average ${f2(o.avg_r)} R, profit factor ${pf(o)}, net ${o.net.toFixed(2)} USDT (10 USDT margin each), biggest drop ${o.max_dd_pct.toFixed(1)}%.`));
+  const s=rp.sets;if(ap)v.append(E("div",`Approved rules: training ${s.train.n} trades (profit factor ${pf(s.train)}), validation ${s.valid.n} (${pf(s.valid)}), final test ${s.test.n} (${pf(s.test)}, net ${s.test.net.toFixed(2)} USDT).`));
+  v.append(E("small",`Exits: ${rp.exits.target} target, ${rp.exits.stop} stop, ${rp.exits.time} time limit, ${rp.exits.liquidation} liquidation. Periods: training ${rp.periods.train} trades up to ${day(rp.c1)}, validation ${rp.periods.valid} up to ${day(rp.c2)}, final test ${rp.periods.test} after that.`));
+  if(rp.decision)v.append(E("div",(rp.decision.promoted?"Now active. ":"Not activated. ")+rp.decision.note,rp.decision.promoted?"up":"warn"));
+  $("verdict").replaceChildren(v);
+  table($("strats"),["Strategy","Trades","Win","Avg R","PF","Net USDT","Approved groups"],rp.by_strategy.map(x=>[x.strategy,x.all.n,pc(x.all.win_rate),f2(x.all.avg_r),pf(x.all),sc(x.all),`${x.approved} of ${x.groups}`]));
+  $("lessons").replaceChildren(...(rp.lessons.length?rp.lessons.slice(0,6).map(l=>E("div",`${l.text} ${l.n} trades, average ${f2(l.avg_r)} R, against ${f2(l.avg_r_without)} R without it.`,l.worse_by>0.05?"":"dim")):[E("small","Not enough trades per mistake yet.")]));
+  const m=rp.model,md=$("model");
+  if(!m)md.textContent="Not trained yet (needs at least 200 training trades).";
+  else if(m.eval.reliable)md.textContent=`Proven on ${m.eval.n} trades it never saw: predicted and real win share differ by at most ${(m.eval.max_gap*100).toFixed(0)} points. The coin page shows it as "Win chance (estimate)".`;
+  else md.textContent=`Hidden for now: ${m.eval.why||"not enough test trades"}. It is only shown when 500 unseen trades show it is accurate.`;
+  const gs=rp.groups.filter(g=>!$("onlyok").checked||g.status==="approved");
+  table($("groups"),["Group","Status","Train n","Train PF","Valid n","Valid PF","Test n","Test net"],gs.map(g=>[g.strategy+" · "+g.tf+" · "+g.cond+" · "+g.group,{t:g.status,c:g.status==="approved"?"up":g.status==="rejected"?"down":"dim"},g.train.n,pf(g.train),g.valid.n,pf(g.valid),g.test?g.test.n:"-",g.test?sc(g.test):"-"]));
+  table($("bands"),["Score","Trades","Win","Avg R","PF","Net USDT"],rp.bands.map(b=>[b.band,b.n,pc(b.win_rate),f2(b.avg_r),pf(b),sc(b)]));
+  table($("parts"),["Part","Strong: trades","Avg R","Weak: trades","Avg R","Difference"],rp.parts.map(p=>[p.part,p.high.n,f2(p.high.avg_r),p.low.n,f2(p.low.avg_r),{t:f3(p.lift_r),c:p.lift_r>0?"up":"down"}]));
+  table($("coinsT"),["Coin","Trades","Win","Avg R","Net USDT"],rp.by_coin.map(c=>[c.symbol.replace(/USDT$/,""),c.n,pc(c.win_rate),f2(c.avg_r),sc(c)]));
+  $("versions").replaceChildren(...j.versions.map(x=>{const d=E("div",null,"ver"+(x.id===j.shown?" on":""));d.style.cssText="padding:6px 0;border-bottom:1px solid var(--grid)";
+    const r=E("div",null,"row");r.append(E("b","Version "+x.id+" · "+when(x.created)),E("span",x.status.toUpperCase(),"pill "+(x.status==="active"?"up":x.status==="rejected"?"down":"dim")));
+    d.append(r,E("small",`${x.n_approved} approved groups. ${x.note||""}`));d.onclick=()=>{view=x.id;load()};return d}));
+  if(!j.versions.length)$("versions").textContent="No version yet.";
+}
+let changesKey="";
+async function loadChanges(j){
+  const k=j.versions.map(v=>v.id+v.status).join()+"|"+j.shown;
+  $("exp").href="/api/learning/export.csv"+(j.shown?"?version="+j.shown:"");
+  if(k===changesKey)return;
+  try{const r=await fetch("/api/learning/changes",{signal:AbortSignal.timeout(10000)});if(!r.ok)throw 0;const c=(await r.json()).changes;changesKey=k;
+    if(!c.length){$("changes").textContent="No version yet.";return}
+    $("changes").replaceChildren(...c.map(x=>{const d=E("div");d.style.cssText="padding:6px 0;border-bottom:1px solid var(--grid)";
+      const r1=E("div",null,"row");r1.append(E("b","Version "+x.id+" · "+when(x.created)),E("span",x.status.toUpperCase(),"pill "+(x.status==="active"?"up":x.status==="rejected"?"down":"dim")));
+      const t=x.test&&x.test.n?`Final test of its approved rules: ${x.test.n} trades, average R ${f2(x.test.avg_r)}, net ${x.test.net.toFixed(2)} USDT.`:"No approved rule was tested on the final period.";
+      d.append(r1,E("div",`${x.n_approved} approved rule groups: ${x.added.length} added, ${x.removed.length} dropped, ${x.kept} kept. ${t}`),E("small",x.note||""));
+      if(x.added.length)d.append(E("small","Added: "+x.added.join(", "),"up"));if(x.removed.length)d.append(E("small","Dropped: "+x.removed.join(", "),"down"));
+      d.querySelectorAll("small").forEach(s=>{s.style.display="block"});return d}));
+  }catch{$("changes").textContent="Could not load the version changes."}
+}
+async function load(){
+  try{const r=await fetch("/api/learning"+(view?"?version="+view:""),{signal:AbortSignal.timeout(8000)});if(r.status===401){location="/login";return}
+    const j=await r.json();draw(j);loadChanges(j);$("note").textContent=""}catch{$("note").textContent="Offline. Showing old data."}
+}
+load();setInterval(()=>{if(!document.hidden)load()},last&&last.job&&last.job.state==="running"?3000:5000);
+</script>
