@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Chat | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>
+body.p-chat main{display:flex;flex-direction:column;gap:12px;max-width:860px;padding-bottom:12px}
+.p-chat #log{display:flex;flex-direction:column;gap:12px}
+.p-chat .msg{max-width:100%;min-width:0;border-radius:20px;padding:12px 16px;overflow-wrap:anywhere}
+.p-chat .me{align-self:flex-end;max-width:88%;background:linear-gradient(135deg,var(--grad1),var(--grad2));color:#fff;font-weight:600;border-bottom-right-radius:6px}
+.p-chat .bot{align-self:stretch;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:6px;box-shadow:var(--shadow);display:grid;gap:10px}
+.p-chat .bot h2{font-size:16px;margin:0}
+.p-chat .bot p{margin:0}
+.p-chat .bot ul{margin:0;padding-left:20px;display:grid;gap:4px}
+.p-chat .kv{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 16px;margin:0;padding:10px 12px;border-radius:14px;background:var(--card2)}
+.p-chat .kv dt{color:var(--dim);font-size:13.5px}
+.p-chat .kv dd{margin:0;font-weight:600}
+.p-chat .scroll{border-radius:14px;background:var(--card2);margin:0;padding:4px 8px}
+.p-chat table{border-collapse:collapse;width:100%;font-size:13px}
+.p-chat th,.p-chat td{padding:7px 8px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+.p-chat th{color:var(--dim);font-weight:600;font-size:12px}
+.p-chat tr:last-child td{border-bottom:0}
+.p-chat .stamp{color:var(--dim);font-size:12px}
+.p-chat .chips{display:flex;flex-wrap:wrap;gap:8px}
+.p-chat .chips button{min-height:38px;padding:6px 14px;font-size:13.5px;color:var(--accent)}
+.p-chat #ask{position:sticky;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:5;display:flex;gap:8px;padding:8px;border-radius:999px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(14px);border:1px solid var(--line);box-shadow:var(--shadow)}
+.p-chat #ask input{border:0;background:transparent;flex:1;min-width:0;padding-left:14px}
+.p-chat #ask input:focus-visible{outline:0}
+.p-chat #ask button{flex:none}
+.p-chat .wait{color:var(--dim)}
+@media(max-width:480px){.p-chat .kv{grid-template-columns:1fr;gap:0 }.p-chat .kv dd{margin-bottom:6px}}
+</style>
+<body class="p-chat">
+<header><div class="row"><h1>AI Chat</h1><button id="clear" type="button">New chat</button></div>
+<small>Ask about open trades, history, signals, learning, reports or any coin. Answers come only from the live data on this server: no outside service, no invented numbers. Only you can see this page.</small></header>
+<main>
+<section id="log" role="log" aria-live="polite" aria-label="Conversation"></section>
+<div class="chips" id="chips" aria-label="Suggested questions"></div>
+<form id="ask" autocomplete="off"><input id="q" type="text" maxlength="400" placeholder="Ask the terminal..." aria-label="Your question" enterkeyhint="send" autocapitalize="sentences"><button class="go" id="send">Ask</button></form>
+</main>
+<script>
+const $=id=>document.getElementById(id),E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const START=["What are my open trades?","How is account A doing today?","What is my balance?","Show my last 5 trades","Tell me about BTC","Which signals are active now?","Show the daily report","Is the learning ready?"];
+let chat=[],state=null,busy=false;
+try{chat=JSON.parse(sessionStorage.getItem("chat")||"[]");state=JSON.parse(sessionStorage.getItem("chatstate")||"null")}catch{chat=[]}
+function save(){try{sessionStorage.setItem("chat",JSON.stringify(chat.slice(-16)));sessionStorage.setItem("chatstate",JSON.stringify(state))}catch{}}
+const tone=c=>c&&c.tone?c.tone:"",txt=c=>c&&typeof c==="object"?c.x:c;
+function render(a){
+  const box=E("div",null,"msg bot");box.append(E("h2",a.title));
+  for(const b of a.blocks){
+    if(b.t==="p")box.append(E("p",b.x));
+    else if(b.t==="ul"){const u=E("ul");b.items.forEach(i=>u.append(E("li",i)));box.append(u)}
+    else if(b.t==="kv"){const d=E("dl",null,"kv");b.rows.forEach(r=>{d.append(E("dt",r[0]),E("dd",r[1],r[2]))});box.append(d)}
+    else if(b.t==="table"){const t=E("table"),h=E("thead"),tr=E("tr");b.head.forEach(x=>tr.append(E("th",x)));h.append(tr);const tb=E("tbody");
+      b.rows.forEach(r=>{const x=E("tr");r.forEach(c=>x.append(E("td",txt(c),tone(c))));tb.append(x)});t.append(h,tb);const w=E("div",null,"scroll");w.append(t);box.append(w)}
+  }
+  box.append(E("div",a.stamp,"stamp"));return box}
+function chips(list){const c=$("chips");c.replaceChildren();(list||[]).forEach(q=>{const b=E("button",q);b.type="button";b.onclick=()=>send(q);c.append(b)})}
+function paint(){const log=$("log");log.replaceChildren();
+  if(!chat.length){const m=E("div",null,"msg bot");m.append(E("h2","Hello"),E("p","I am the terminal's own assistant. I read the live data of this server and answer with real numbers. Pick a question below or type your own."));log.append(m);chips(START);return}
+  chat.forEach(m=>log.append(m.me?E("div",m.me,"msg me"):render(m.bot)));
+  const last=chat[chat.length-1];chips(last&&last.bot?last.bot.follow:START)}
+function down(){window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"})}
+async function send(q){
+  q=(q||"").trim();if(!q||busy)return;busy=true;$("send").disabled=true;$("q").value="";
+  chat.push({me:q});paint();const w=E("div","Reading the live data...","msg bot wait");$("log").append(w);$("chips").replaceChildren();down();
+  try{
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q,state})});
+    if(r.status===401||r.status===403){location.href="/login";return}
+    const j=await r.json();
+    if(!r.ok||!j.ok)chat.push({bot:{title:"Chat",blocks:[{t:"p",x:j.error||"The chat could not answer. Please try again."}],stamp:"",follow:START.slice(0,4)}});
+    else{state=j.state;chat.push({bot:j})}
+  }catch{chat.push({bot:{title:"No connection",blocks:[{t:"p",x:"The server could not be reached. Check your connection and ask again."}],stamp:"",follow:[]}})}
+  finally{busy=false;$("send").disabled=false;save();paint();down();$("q").focus({preventScroll:true})}}
+$("ask").onsubmit=e=>{e.preventDefault();send($("q").value)};
+$("clear").onclick=()=>{chat=[];state=null;save();paint();window.scrollTo({top:0})};
+paint();
+</script>
