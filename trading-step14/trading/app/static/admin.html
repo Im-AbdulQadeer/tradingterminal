@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin | Zero Money Trading Terminal</title><style>.viewer{display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--line,#8883)}.viewer .tools{gap:8px}.viewer small{display:block}.viewer details{font-size:13px}.viewer .tools input,.viewer .tools select{width:auto;min-width:0;flex:1 1 150px}.pill{display:inline-block;padding:1px 10px;border-radius:999px;border:1px solid var(--line,#8883);font-size:12px;font-weight:700}.pill.on{color:var(--up,#34d399)}.pill.off{color:var(--down,#fb7185)}#vlist:empty::before{content:"No viewers yet.";color:var(--dim,#889)}</style></head>
+<body class="p-admin"><header><div class="row"><b>Admin</b></div></header><main>
+<section><h2>Devices</h2><ul id="devices"></ul></section>
+<section><h2>Viewers</h2><p>People you let watch the platform, view only: Home, coin pages, Upcoming, History, Reports and Research. They log in with the email and password you set here, on the same site address, on one device at a time (a login on a second device logs the first one out). The access stops after the expiry date (the end of that day, Pakistan time).</p>
+<form id="vadd" class="tools" autocomplete="off"><input id="ve" type="email" placeholder="Viewer email" aria-label="Viewer email" autocomplete="off" required>
+<input id="vp" type="text" placeholder="Password (8+ characters)" aria-label="Viewer password" autocomplete="new-password" minlength="8" required>
+<input id="vd" type="date" aria-label="Expiry date" required>
+<select id="vv" aria-label="What the viewer may see"><option value="AB">Account A and B</option><option value="A">Account A only</option><option value="B">Account B only</option></select>
+<button class="go" type="submit">Add viewer</button></form>
+<p id="vmsg" role="status"></p><div id="vlist"></div></section>
+<section><h2>Reset balances</h2><p>Closes all open trades and sets A to 1000 and B to 10 USDT. History and learning are kept.</p>
+<input id="pw" type="password" placeholder="Your password" autocomplete="current-password"><button id="reset">Reset balances</button><p id="msg" role="status"></p></section>
+<section><h2>Audit log</h2><ul id="audit"></ul></section></main>
+<script>
+var $=function(i){return document.getElementById(i)},when=function(t){return t?new Date(t*1000).toLocaleString('en-GB',{timeZone:'Asia/Karachi'}):'never'};
+var SEE={A:'Account A only',B:'Account B only',AB:'Account A and B'};
+function post(a,b,out){out=out||'msg';return fetch('/api/admin/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json().then(function(j){$(out).textContent=r.ok?'Done':j.error;if(r.ok)load();return r.ok})})}
+function item(list,text){var li=document.createElement('li');li.textContent=text;$(list).appendChild(li);return li}
+function el(tag,text,cls){var e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function btn(text,fn){var b=el('button',text);b.type='button';b.onclick=fn;return b}
+function viewer(v){
+ var box=el('div',null,'viewer'),top=el('div',null,'row'),name=el('b',v.email);top.appendChild(name);
+ var tags=el('span');tags.appendChild(el('span',v.status==='active'?'Active':'Expired','pill '+(v.status==='active'?'on':'off')));
+ if(v.online){tags.appendChild(document.createTextNode(' '));tags.appendChild(el('span','Online now','pill on'))}
+ top.appendChild(tags);box.appendChild(top);
+ box.appendChild(el('small','Sees: '+(SEE[v.visibility]||v.visibility)+' | Access until the end of '+v.expires_day+(v.status==='active'?'':' (stopped)')+' | Last login: '+when(v.last_login)));
+ if(!v.devices.length)box.appendChild(el('small','No device has logged in yet.'));
+ v.devices.forEach(function(d,i){box.appendChild(el('small','Device '+(i+1)+(d.live?' (in use)':' (not in use)')+': '+d.name+' | '+d.ip+' | first seen '+when(d.first)+' | last seen '+when(d.seen)+' | '+d.state))});
+ var det=document.createElement('details'),sum=el('summary','Login history ('+v.logins.length+(v.logins.length===15?' latest':'')+')');det.appendChild(sum);
+ v.logins.forEach(function(l){det.appendChild(el('div',when(l.t)+' | '+l.ip+' | '+l.name+' | '+l.what))});box.appendChild(det);
+ var tools=el('div',null,'tools'),vis=el('select'),day=el('input'),pass=el('input');
+ Object.keys(SEE).forEach(function(k){var o=el('option',SEE[k]);o.value=k;if(k===v.visibility)o.selected=true;vis.appendChild(o)});
+ vis.setAttribute('aria-label','Visibility of '+v.email);day.type='date';day.value=v.expires_day;day.setAttribute('aria-label','Expiry date of '+v.email);
+ pass.type='text';pass.placeholder='New password (optional)';pass.autocomplete='new-password';pass.setAttribute('aria-label','New password of '+v.email);
+ tools.appendChild(vis);tools.appendChild(day);tools.appendChild(pass);
+ tools.appendChild(btn('Save',function(){post('viewer-update',{id:v.id,visibility:vis.value,expires:day.value,password:pass.value},'vmsg')}));
+ box.appendChild(tools);var t2=el('div',null,'tools');
+ if(v.status==='active')t2.appendChild(btn('Expire now',function(){if(confirm('Stop the access of '+v.email+' right now?'))post('viewer-expire',{id:v.id},'vmsg')}));
+ t2.appendChild(btn('Remove',function(){if(confirm('Remove '+v.email+' and its login history?'))post('viewer-remove',{id:v.id},'vmsg')}));
+ box.appendChild(t2);return box}
+function load(){fetch('/api/admin').then(function(r){return r.json()}).then(function(d){$('devices').textContent='';$('audit').textContent='';$('vlist').textContent='';
+d.devices.forEach(function(x){var li=item('devices',x.ip+' | last seen '+when(x.seen)+' | '+(x.mine?'This device - ':'')+x.name+(x.revoked?' | revoked':' '));
+if(!x.revoked){var b=document.createElement('button');b.textContent='Revoke';b.onclick=function(){post('revoke',{id:x.id})};li.appendChild(b)}});
+(d.viewers||[]).forEach(function(v){$('vlist').appendChild(viewer(v))});
+d.audit.forEach(function(x){item('audit',when(x.t)+' | '+x.ip+' | '+x.what)})})}
+$('reset').onclick=function(){post('reset',{password:$('pw').value});$('pw').value=''};
+$('vadd').onsubmit=function(e){e.preventDefault();post('viewer-add',{email:$('ve').value,password:$('vp').value,expires:$('vd').value,visibility:$('vv').value},'vmsg').then(function(ok){if(ok){$('ve').value='';$('vp').value=''}})};
+(function(){var d=new Date(Date.now()+30*86400000+5*3600000);$('vd').value=d.toISOString().slice(0,10)})();
+load();
+</script></body></html>
