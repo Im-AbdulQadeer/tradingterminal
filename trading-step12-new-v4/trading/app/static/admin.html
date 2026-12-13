@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin | Zero Money Trading Terminal</title><style></style></head>
+<body class="p-admin"><header><div class="row"><b>Admin</b></div></header><main>
+<section><h2>Devices</h2><ul id="devices"></ul></section>
+<section><h2>Reset balances</h2><p>Closes all open trades and sets A to 1000 and B to 10 USDT. History and learning are kept.</p>
+<input id="pw" type="password" placeholder="Your password" autocomplete="current-password"><button id="reset">Reset balances</button><p id="msg" role="status"></p></section>
+<section><h2>Audit log</h2><ul id="audit"></ul></section></main>
+<script>
+var $=function(i){return document.getElementById(i)},when=function(t){return new Date(t*1000).toLocaleString('en-GB',{timeZone:'Asia/Karachi'})};
+function post(a,b){return fetch('/api/admin/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json().then(function(j){$('msg').textContent=r.ok?'Done':j.error;load()})})}
+function item(list,text){var li=document.createElement('li');li.textContent=text;$(list).appendChild(li);return li}
+function load(){fetch('/api/admin').then(function(r){return r.json()}).then(function(d){$('devices').textContent='';$('audit').textContent='';
+d.devices.forEach(function(x){var li=item('devices',x.ip+' | last seen '+when(x.seen)+' | '+x.agent+(x.revoked?' | revoked ':' '));
+if(!x.revoked){var b=document.createElement('button');b.textContent='Revoke';b.onclick=function(){post('revoke',{id:x.id})};li.appendChild(b)}});
+d.audit.forEach(function(x){item('audit',when(x.t)+' | '+x.ip+' | '+x.what)})})}
+$('reset').onclick=function(){post('reset',{password:$('pw').value});$('pw').value=''};load();
+</script></body></html>
