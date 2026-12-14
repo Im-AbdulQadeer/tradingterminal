@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trades | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}
+.qrow{display:flex;gap:8px;align-items:center}.qrow #q{flex:1 1 auto}.qrow select{flex:0 1 150px;min-width:0;background-color:var(--card)}.qrow #resort{flex:none;width:44px;padding:0;background-color:var(--card)}
+/* step 18: the signal card. Written for this page only; the colours come from the theme (dark and light). */
+.p-upcoming article.sc{display:grid;gap:12px;padding:16px;align-content:start;--tone:var(--up);container:sc/inline-size}
+/* step 23: the coin's overall score, a ring in the top right corner of every trade and signal box (theme colours, light and dark) */
+.sc-score{--p:0;flex:none;position:relative;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(from 0deg,var(--grad1),var(--accent) calc(var(--p) * 1%),var(--line) 0);box-shadow:0 8px 18px -10px var(--glow)}
+.sc-score::before{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--card)}
+.sc-score b{position:relative;font-size:15px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--ink)}
+/* step 26a: the ring line follows the score: good (75 and up, the STRONG level) green, bad (under 50) red, normal blue (the colours above) */
+.sc-score.good{background:conic-gradient(from 0deg,color-mix(in srgb,var(--up) 55%,var(--card)),var(--up) calc(var(--p) * 1%),var(--line) 0);box-shadow:0 8px 18px -10px var(--up)}
+.sc-score.bad{background:conic-gradient(from 0deg,color-mix(in srgb,var(--down) 55%,var(--card)),var(--down) calc(var(--p) * 1%),var(--line) 0);box-shadow:0 8px 18px -10px var(--down)}
+.sc-score.none{background:var(--line);box-shadow:none}.sc-score.none b{color:var(--dim)}
+.p-upcoming article.sc.short{--tone:var(--down)}
+.p-upcoming article.sc.forming{--tone:var(--accent)}
+.sc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.sc-id{display:grid;gap:6px;min-width:0}
+.sc-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.sc-name b{font-size:22px;line-height:1.1;font-weight:800;letter-spacing:-.02em}
+.sc-name i{font-style:normal;font-size:13px;color:var(--dim);font-weight:600}
+.sc-side{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:999px;font-size:12.5px;font-weight:800;letter-spacing:.03em;color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent);border:1px solid color-mix(in srgb,var(--tone) 30%,transparent)}
+.sc-tags{display:flex;flex-wrap:wrap;gap:6px}
+.sc-tag{padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;color:var(--dim);background:var(--card2);border:1px solid var(--line);white-space:nowrap}
+.sc-tag.hot{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.sc-tag.warn{color:var(--warn)}
+.sc-clock{display:flex;align-items:center;gap:12px}
+.sc-ring{--p:100;width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--tone) calc(var(--p) * 1%),var(--line) 0)}
+.sc-ring>span{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:var(--card);font-weight:800;font-size:14px;letter-spacing:-.02em}
+.p-upcoming article.sc .sc-ring .count{font-size:14px}
+.sc-ring.low{--tone:var(--warn)}
+.sc-ring.low>span{color:var(--warn)}
+.sc-clock small{font-size:12px;line-height:1.25;color:var(--dim)}
+.sc-wait{display:inline-flex;align-items:center;font-size:12.5px;font-weight:800;line-height:1.2;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px dashed color-mix(in srgb,var(--accent) 50%,transparent);padding:6px 14px;border-radius:999px}
+.sc-live{font-variant-numeric:tabular-nums}
+.sc-ladder{position:relative;height:44px;margin:0 6px}
+.sc-ladder .tr{position:absolute;left:0;right:0;top:14px;height:8px;border-radius:99px;background:var(--grid);overflow:hidden}
+.sc-ladder .tr i{position:absolute;top:0;bottom:0}
+.sc-ladder .risk{background:color-mix(in srgb,var(--down) 70%,transparent)}
+.sc-ladder .gain{background:color-mix(in srgb,var(--up) 70%,transparent)}
+.sc-ladder .zone{position:absolute;top:9px;height:18px;border-radius:6px;background:color-mix(in srgb,var(--accent) 22%,transparent);border:1px solid var(--accent)}
+.sc-ladder .pin{position:absolute;top:10px;width:0;height:16px}
+.sc-ladder .pin::before{content:"";position:absolute;left:-1.5px;top:0;width:3px;height:16px;border-radius:2px;background:var(--ink)}
+.sc-ladder .pin span{position:absolute;top:19px;left:0;transform:translateX(-50%);font-size:10.5px;font-weight:800;letter-spacing:.04em;color:var(--dim);white-space:nowrap}
+.sc-ladder .pin.sl::before{background:var(--down)}.sc-ladder .pin.tp::before{background:var(--up)}.sc-ladder .pin.en::before{background:var(--accent)}
+.sc-ladder .pin.sl span{color:var(--down)}.sc-ladder .pin.tp span{color:var(--up)}.sc-ladder .pin.en span{color:var(--accent)}
+.sc-need{padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--accent) 9%,transparent);border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);font-size:13.5px;line-height:1.45}
+.sc-need b{color:var(--accent)}
+.sc-grid{display:grid;grid-template-columns:1fr;gap:0;margin:0;border-top:1px solid var(--line)}
+/* step 19: a number is never cut in the middle. A price (bold) is always ONE line in full, a little smaller and tighter than before; when it does not fit beside
+   its name, the whole value moves under the name (still right-aligned) instead of breaking. Several values (the two liquidation prices) are one line each. */
+.sc-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.sc-k{font-size:13px;color:var(--dim);font-weight:600;flex:none}
+.sc-v{display:grid;justify-items:end;text-align:right;min-width:0;max-width:100%;margin-left:auto;overflow-wrap:normal;word-break:normal}
+.sc-v b{font-size:14px;line-height:1.35;font-weight:800;letter-spacing:-.015em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sc-v b+b{margin-top:1px}
+.sc-px{white-space:nowrap}
+.sc-v small.one{white-space:nowrap}
+.sc-v small{font-size:11.5px;line-height:1.35}
+.sc-why{margin:0;font-size:13px;line-height:1.5;color:var(--dim)}
+.sc-more{border-top:1px solid var(--line);padding-top:8px}
+.sc-more summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--accent);list-style:none;padding:4px 0;min-height:28px}
+.sc-more summary::-webkit-details-marker{display:none}
+.sc-more summary::before{content:"+ "}
+.sc-more[open] summary::before{content:"\2212  "}
+.sc-more .sc-grid{border-top:0;margin-top:4px}
+.sc-parts{display:flex;flex-wrap:wrap;gap:5px;padding-top:8px}
+.sc-parts span{font-size:11.5px;padding:2px 8px;border-radius:8px;background:var(--card2);color:var(--dim)}
+.sc-parts b{color:var(--ink);font-weight:700}
+.sc-note{font-size:11.5px;color:var(--dim);margin:0;line-height:1.45}
+@container sc (min-width:520px){.sc-grid.two{grid-template-columns:1fr 1fr;column-gap:22px}}   /* two columns only when the CARD is wide enough (not the screen), so a price never gets a half-width cell */
+@media (max-width:380px){.sc-v b{font-size:13.5px}.sc-k{font-size:12.5px}}
+</style>
+<body class="p-upcoming">
+<header><h1>Trades</h1><span class="acct-pill"></span><nav><a href="/">Home</a><a href="/trades">Trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<small>Setups that are forming but have not triggered yet, and practice trades that are open for entry. Sorted by score. Every number on a card comes from the signal itself. Nothing here is a promise of profit.</small><small id="note"></small></header>
+<div class="find"><div class="qrow"><input id="q" type="search" placeholder="Search coin" aria-label="Search coin"><select id="sort" aria-label="Sort"><option value="score">Signals</option><option value="name">A to Z</option></select><button id="resort" type="button" aria-label="Refresh">&#8635;</button></div><div class="filters" id="filters"></div></div>
+<h2 id="hf" hidden>Following</h2><main id="fol"></main>
+<h2 id="h0">Running trades</h2><main id="run"></main>
+<h2 id="h1">Forming setups</h2><main id="list"></main>
+<h2 id="h2">Signals open for entry</h2><main id="prac"></main>
+<p id="none" class="dim" hidden></p>
+<script src="/static/timers.js?v=1"></script>
+<script>
+const $=id=>document.getElementById(id);let off=0,pro=false;try{pro=localStorage.mode==="pro"}catch{}document.body.classList.toggle("mode-pro",pro);
+const E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const mmss=ms=>{const t=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")};
+const num=v=>v!=null&&v!==""&&isFinite(+v);
+/* a price in at most 6 significant digits, without a cut-off in whole numbers like 100500 */
+const p=v=>{if(!num(v))return"Unavailable";let s=(+v).toPrecision(6);if(/e/i.test(s))s=String(+v);if(s.includes("."))s=s.replace(/0+$/,"").replace(/\.$/,"");return s};
+/* step 23: ONE account for the whole terminal (localStorage.acc, set on Home). Everything on this page is that account's only. */
+let acc="A";try{acc=localStorage.acc==="B"?"B":"A"}catch{}
+const per=(o,f)=>o&&o[acc]!=null?f(o[acc]):"Unavailable";
+/* distance between two prices in percent of the first (only from numbers the signal has) */
+const dist=(a,b)=>num(a)&&num(b)&&+a!==0?Math.abs(+b-+a)/Math.abs(+a)*100:null;
+const pct=(v,sign)=>v==null?"":sign+(v<10?v.toFixed(2):v.toFixed(1))+"%";
+const open=new Set();                       // cards whose "More detail" is open: kept when the list is redrawn
+const keyOf=(x,live)=>live?"s"+x.id:["f",x.symbol,x.strategy,x.side,x.tf].join("|");
+
+/* a small picture of the plan: stop, entry zone, entry and target on one line (only the prices the signal has) */
+function ladder(x,live){
+  const pts=[x.stop,x.target,x.entry].filter(num).map(Number);
+  if(pts.length<3||(live&&!(num(x.zone_lo)&&num(x.zone_hi))))return null;
+  if(live)pts.push(+x.zone_lo,+x.zone_hi);
+  const lo=Math.min(...pts),hi=Math.max(...pts);if(!(hi>lo))return null;
+  const at=v=>(5+(+v-lo)/(hi-lo)*90).toFixed(2);
+  const L=E("div",null,"sc-ladder"),tr=E("div",null,"tr");
+  const seg=(a,b,c)=>{const i=E("i",null,c),l=Math.min(at(a),at(b)),w=Math.abs(at(a)-at(b));i.style.left=l+"%";i.style.width=w+"%";return i};
+  tr.append(seg(x.stop,x.entry,"risk"),seg(x.entry,x.target,"gain"));L.append(tr);
+  if(live){const z=E("div",null,"zone");z.style.left=at(x.zone_lo)+"%";z.style.width=Math.max(1.5,at(x.zone_hi)-at(x.zone_lo))+"%";L.append(z)}
+  for(const [v,c,t] of [[x.stop,"sl","STOP"],[x.entry,"en","ENTRY"],[x.target,"tp","TARGET"]]){const n=E("div",null,"pin "+c);n.style.left=at(v)+"%";n.append(E("span",t));L.append(n)}
+  return L;
+}
+/* step 19: text with every number kept whole: a piece that has a digit in it is one unbreakable span, so a line can break between words but never inside a number */
+const rich=(t,into)=>{for(const s of String(t).split(/(\S*\d\S*)/)){if(!s)continue;if(/\d/.test(s))into.append(E("span",s,"sc-px"));else into.append(document.createTextNode(s))}return into};
+/* v: one value, or a list of values (each on its own line). keep: the small line under it (a price) stays on one line too */
+function row(k,v,sub,cls,keep){const r=E("div",null,"sc-row"),b=E("span",null,"sc-v");for(const t of [].concat(v))b.append(E("b",t,cls));if(sub)b.append(rich(sub,E("small",null,keep?"one":"")));r.append(E("span",k,"sc-k"),b);return r}
+/* the liquidation price of each account on its own line: "A 12.3" and "B 45.6" */
+const liq=o=>o&&o[acc]!=null?[p(o[acc])]:"Unavailable";
+function grid(rows,two){const g=E("div",null,"sc-grid"+(two?" two":""));g.append(...rows);return g}
+
+/* step 23: the coin's overall score as a ring (the number Home shows for the coin), in the top right corner of every box */
+const coinScore=(sym,fallback)=>{const g=(cards[acc]||{})[sym];return g&&num(g.score)?+g.score:num(fallback)?+fallback:null};
+function scoreRing(v){
+  const n=num(v)?Math.max(0,Math.min(100,Math.round(+v))):null,r=E("div",null,"sc-score"+(n==null?" none":n>=75?" good":n<50?" bad":""));
+  r.style.setProperty("--p",n==null?0:n);r.setAttribute("role","img");r.setAttribute("aria-label",n==null?"Coin score unavailable":"Coin score "+n+" out of 100");r.title=n==null?"Coin score unavailable":"Coin score "+n+" out of 100";
+  r.append(E("b",n==null?"–":String(n)));return r}
+/* step 23: the live price of a running trade's coin, refreshed every second without redrawing the box */
+const px={};
+function paintOne(e){const q=px[e.dataset.s];if(!q){e.textContent="Unavailable";return}const old=+e.dataset.v;e.textContent=p(q.v)+(q.late?" (delayed)":"");
+  if(old&&q.v!==old)e.dataset.d=q.v>old?"up":"down";e.className="sc-live "+(e.dataset.d||"");e.dataset.v=q.v}
+function paintPrices(){for(const e of document.querySelectorAll(".sc-live"))paintOne(e)}
+function liveRow(sym){const r=E("div",null,"sc-row"),b=E("span",null,"sc-v"),v=E("b","Unavailable","sc-live");v.dataset.s=sym;b.append(v);r.append(E("span","Live price","sc-k"),b);paintOne(v);return r}
+async function prices(){
+  if(!document.hidden)try{const r=await fetch("/api/coins",{signal:AbortSignal.timeout(4000)});
+    if(r.ok){const c=(await r.json()).coins||{};for(const s in c){const v=c[s]&&c[s].price;if(v!=null&&isFinite(+v))px[s]={v:+v,late:!!c[s].delayed}}paintPrices()}}catch{}
+  setTimeout(prices,1000)}
+
+/* the card of one setup: live = a signal open for entry (has a zone and a countdown), else a forming setup */
+function card(x,live){
+  const long=x.side==="long",coin=x.symbol.replace(/USDT$/,"");
+  const a=E("article","", "sc "+(long?"long":"short")+(live?"":" forming"));
+  a.onclick=e=>{if(!e.target.closest("details"))location="/coin/"+x.symbol};
+
+  /* top: coin, side, chart and the coin's score ring in the corner; under it the entry countdown */
+  const top=E("div",null,"sc-top"),id=E("div",null,"sc-id"),nm=E("div",null,"sc-name");
+  nm.append(E("b",coin),E("i","/USDT"),E("span",(long?"▲ BUY · LONG":"▼ SELL · SHORT"),"sc-side"));
+  const tags=E("div",null,"sc-tags");
+  tags.append(E("span",x.tf+" chart","sc-tag"),E("span",(live?"Signal":"Setup")+" score "+x.score,"sc-tag hot"));
+  if(live&&x.traded&&x.traded[acc])tags.append(E("span","Account "+acc+": trade opened","sc-tag hot"));
+  if(live){tags.append(E("span",x.kind==="STRONG"?"STRONG":"PRACTICE","sc-tag"));if(x.fast)tags.append(E("span","FAST","sc-tag warn"));if(x.practice_only)tags.append(E("span","practice-only strategy","sc-tag"))}
+  else tags.append(E("span","FORMING","sc-tag"));
+  tags.append(E("span",x.name,"sc-tag"));
+  id.append(nm,tags);
+  const clock=E("div",null,"sc-clock");
+  if(live){
+    const ring=E("div",null,"sc-ring"),c=E("span",mmss(x.expires-(Date.now()+off)),"count");c.dataset.e=x.expires;c.dataset.w=(x.window_s||0)*1000;
+    const w=E("span");w.append(c);ring.append(w);clock.append(ring,E("small","entry time left","dim"));
+  }else{clock.append(E("div","Waiting for trigger","sc-wait"))}
+  top.append(id,scoreRing(coinScore(x.symbol,null)));a.append(top,clock);
+
+  if(!live&&x.need){const n=E("div",null,"sc-need");n.append(E("b","Still needed: "),document.createTextNode(x.need));a.append(n)}
+  const lad=ladder(x,live);if(lad)a.append(lad);
+
+  /* the plan: entry zone, leverage, target, stop loss, reward to risk, liquidation */
+  const gain=dist(x.entry,x.target),risk=dist(x.entry,x.stop);
+  const rows=[
+    live?row("Entry zone",p(x.zone_lo)+" – "+p(x.zone_hi),"entry price "+p(x.entry),"",true):row("Entry (if it triggers)",p(x.entry),num(x.key_price)?"key price "+p(x.key_price):"","",true),
+    row("Leverage",per(x.leverage,v=>v+"x")),
+    row("Target",p(x.target),gain==null?"":pct(gain,"+")+" from entry","up"),
+    row("Stop loss",p(x.stop),risk==null?"":pct(risk,"−")+" from entry","down"),
+    row("Reward to risk",num(x.rr_net)?(+x.rr_net).toFixed(2):"Unavailable","after fees"+(live&&num(x.rr)?" · "+(+x.rr).toFixed(2)+" before fees":"")),
+    row("Risk per trade",risk==null?"Unavailable":Object.entries(x.leverage||{}).filter(([a])=>a===acc).map(([a,v])=>(risk/100*(a==="B"?(x.strategy==="S10"||x.score>=85?2:1):10)*v).toFixed(2)+" USDT").join(" · ")||"Unavailable","before entry"),
+    row("Liquidation",liq(x.liquidation),"estimate")];
+  a.append(grid(rows,true));
+
+  const ch=Timers.chips(x.timers);   // expected-close chip (step 17); the entry time is the big countdown above, so only the "forming" chips repeat it
+  if(ch){if(live)for(const c of [...ch.querySelectorAll('.tchip[data-k="entry"]')])c.remove();if(ch.children.length)a.append(ch)}
+  if(x.reason)a.append(E("p",x.reason,"sc-why"));
+
+  /* more detail: only things worked out from the numbers above or already on the signal */
+  const d=E("details",null,"sc-more"),k=keyOf(x,live);d.open=open.has(k);
+  d.addEventListener("toggle",()=>{d.open?open.add(k):open.delete(k)});
+  d.append(E("summary","More detail"));
+  const more=[];
+  if(live){
+    if(x.window_s)more.push(row("Entry window",mmss(x.window_s*1000)+" in all","time to enter, counted by the server"));
+    if(x.expected_text)more.push(row("Expected trade length",x.expected_text,x.max_hold_text?"closed at the latest after "+x.max_hold_text:""));
+    if(x.trigger)more.push(row("What triggered it",String(x.trigger)));
+    const kf=x.kelly&&x.kelly.f;
+    more.push(row("Kelly fraction",kf==null?"No closed trades yet for this strategy":kf.toFixed(3)+(kf>0?"":" — zero or below, never STRONG"),x.kelly&&x.kelly.n!=null?x.kelly.n+" closed trades":""));
+    if(Array.isArray(x.grand))more.push(row("Grand checklist",x.grand.map(t=>(t.ok?"✓ ":"✗ ")+t.name+(t.detail?` (${t.detail})`:"")),"all 6 ticks must pass for STRONG"));
+    if(Array.isArray(x.b13))more.push(row("B13 rules",x.b13.map(t=>(t.ok?"✓ ":"✗ ")+t.name+(t.detail?` (${t.detail})`:"")),"checks on the signal, not hard rules"));
+  }
+  const lev=x.leverage||{};
+  if(gain!=null&&risk!=null)for(const ac of Object.keys(lev).filter(k=>k===acc)){const L=+lev[ac];if(L>0)more.push(row("Account "+ac+" on margin",pct(gain*L,"+")+" / "+pct(risk*L,"−"),"at "+L+"x, target / stop, before fees"))}
+  if(more.length)d.append(grid(more,true));
+  if(Array.isArray(x.parts)&&x.parts.length){
+    const sp=E("div",null,"sc-parts");
+    for(const t of x.parts){const s=E("span",t.name+" ");s.append(E("b",t.points+"/"+t.max));sp.append(s)}
+    d.append(E("p","Score "+x.score+" of 100, point by point:","sc-note"),sp);
+  }
+  d.append(E("p","A plan from the signal's own numbers, not a promise. Percent figures are the distance from the entry price; on margin they are that distance times the leverage.","sc-note"));
+  a.append(d);
+  return a;
+}
+async function tick(){
+  if(!document.hidden)try{
+    const r=await fetch("/api/upcoming?account="+acc,{signal:AbortSignal.timeout(5000)});
+    if(r.status===401){location="/login";return}
+    const j=await r.json();off=j.now-Date.now();Timers.off=off;
+    try{const g=await fetch("/api/signals?account="+acc,{signal:AbortSignal.timeout(5000)});if(g.ok)cards[acc]=(await g.json()).cards||{}}catch{}
+    last=j;draw();
+    $("note").textContent="";
+  }catch{$("note").textContent="Offline. Showing old data."}
+  setTimeout(tick,2000);
+}
+/* the countdown beside each signal: server clock, turns amber for the last 30 seconds, the ring shows how much of the entry window is left */
+setInterval(()=>{for(const c of document.querySelectorAll(".count[data-e]")){
+  const left=+c.dataset.e-(Date.now()+off),w=+c.dataset.w,ring=c.closest(".sc-ring");
+  c.textContent=mmss(left);
+  if(ring){ring.style.setProperty("--p",w>0?Math.max(0,Math.min(100,left/w*100)).toFixed(1):100);ring.classList.toggle("low",left<=30000)}}},250);
+/* step 22: filters, search, follow and the two timers */
+let filter="",last=null,cards={A:{},B:{}},follow=new Set();try{follow=new Set(JSON.parse(localStorage.follow||"[]"))}catch{}
+const hms=ms=>{const t=Math.max(0,Math.ceil(ms/1000));return t<3600?mmss(ms):Math.floor(t/3600)+":"+mmss(t%3600*1000)};
+const nextClose=tf=>{const n=parseInt(tf,10),u={m:6e4,h:36e5,d:864e5}[String(tf).slice(-1)];if(!n||!u)return 0;const now=Date.now()+off;return (Math.floor(now/(n*u))+1)*n*u};
+function deco(a,key,status){
+  const on=follow.has(key),bar=E("div",null,"sc-follow"),b=E("button",on?"★ Following":"☆ Follow");
+  b.type="button";b.onclick=e=>{e.stopPropagation();on?follow.delete(key):follow.add(key);try{localStorage.follow=JSON.stringify([...follow])}catch{}draw()};
+  bar.append(E("b",status),b);a.append(bar);if(on)a.className+=" followed";return a}
+function running(){const out=[];for(const [sym,g] of Object.entries(cards[acc]||{}))if(g.w==="HOLD"||g.w==="CLOSE")out.push({symbol:sym,side:g.side,ac:acc,g});return out}
+function trade(x){
+  const a=E("article",null,"sc "+(x.side==="long"?"long":"short")+(num(x.g.pnl)?(+x.g.pnl>=0?" profit":" loss"):""));   // step 26a: green box in profit, red box in lossa.onclick=()=>location="/coin/"+x.symbol;
+  const nm=E("div",null,"sc-name"),top=E("div",null,"sc-top"),id=E("div",null,"sc-id");nm.append(E("b",x.symbol.replace(/USDT$/,"")),E("i","/USDT"),E("span",x.side==="long"?"▲ BUY · LONG":"▼ SELL · SHORT","sc-side"));
+  id.append(nm);top.append(id,scoreRing(coinScore(x.symbol,x.g.score)));a.append(top);
+  const t=x.g.w==="HOLD"&&x.g.trade;
+  a.append(grid([liveRow(x.symbol),...(t?[row("Entry",p(t.entry),"","",true),row("Target",p(t.target),"","up"),row("Stop loss",p(t.stop),"","down")]:[]),row("Open profit or loss",num(x.g.pnl)?(+x.g.pnl).toFixed(2)+" USDT":"Unavailable","",+x.g.pnl>=0?"up":"down")],true));
+  const ch=Timers.chips(x.g.timers);if(ch)a.append(ch);
+  return deco(a,x.symbol+"|"+x.side,x.g.w==="CLOSE"?"TRADE · CLOSE NOW":"TRADE IS OPEN")}
+function draw(){
+  if(!last)return;const q=($("q").value||"").trim().toUpperCase(),K=x=>x.symbol+"|"+x.side;
+  /* step 25: each filter shows its own things of the selected account. Open: the running trades. Buy / Sell: the running trades and the signals open for entry
+     that are long / short. Wait: the forming setups and the signals that have not become a trade of this account yet. */
+  const match=(x,kind)=>x.symbol.includes(q)&&(!filter||(filter==="open"?kind==="run":filter==="wait"?kind==="form"||(kind==="live"&&!(x.traded&&x.traded[acc])):kind!=="form"&&x.side===(filter==="buy"?"long":"short")));
+  const live=x=>deco(card(x,true),K(x),"CONFIRMED · enter until "+new Date(x.expires).toLocaleTimeString("en-GB",{timeZone:"Asia/Karachi",hour:"2-digit",minute:"2-digit"})+" PKT, after that no entry");
+  const form=x=>{const end=nextClose(x.tf);return deco(card(x,false),K(x),"Not confirmed"+(end?" · "+x.tf+" candle closes in "+hms(end-Date.now()-off):""))};
+  const make={run:trade,live,form,gone:x=>{const a=E("article",null,"sc");a.append(E("b",x.symbol.replace(/USDT$/,"/USDT")));return deco(a,K(x),"NO SIGNAL NOW")}};
+  /* followed cards keep the order they were followed in, so a card does not move while it changes */
+  const all={run:running(),live:last.signals||last.practice||[],form:last.items||[]},used=new Set(),held=[],now=Date.now()+off;
+  for(const k of follow){
+    const of=kind=>all[kind].filter(x=>K(x)===k),run=of("run");
+    let kind="run",list=run.filter(x=>x.g.trade&&now-x.g.trade.opened<60000);   // a new trade stays here for one minute
+    if(!run.length){kind="live";list=of(kind);if(!list.length){kind="form";list=of(kind)}
+      if(!list.length){const [symbol,side]=k.split("|");kind="gone";list=[{symbol,side}]}
+    }
+    for(const x of run.length?[...all.live,...all.form]:all.form)if(K(x)===k)used.add(x);   // one card per followed coin
+    for(const x of list){used.add(x);if(kind==="gone"?!filter&&x.symbol.includes(q):match(x,kind))held.push([kind,x])}
+  }
+  const pick=kind=>all[kind].filter(x=>!used.has(x)&&match(x,kind))
+    .sort((a,b)=>follow.has(K(b))-follow.has(K(a))||($("sort").value==="name"?a.symbol.localeCompare(b.symbol):(b.score||0)-(a.score||0)));
+  const fill=(id,h,title,list,fn,empty)=>{$(h).textContent=title+(list.length?" ("+list.length+")":"");$(id).replaceChildren(...(list.length?list.map(fn):empty?[E("small",empty)]:[]))};
+  $("hf").hidden=!held.length;
+  fill("fol","hf","Following",held,([kind,x])=>make[kind](x),"");
+  const R=pick("run"),L=pick("live"),F=pick("form");
+  fill("run","h0","Running trades",R,trade,"No trade is running.");
+  fill("prac","h2","Signals open for entry",L,live,"No signal is open for entry.");
+  fill("list","h1","Forming setups",F,form,"No setup is forming right now.");
+  /* with a filter on, only the parts that have something are shown; when nothing matches one plain line says so */
+  for(const [h,m,n] of [["h0","run",R],["h2","prac",L],["h1","list",F]]){$(h).hidden=!!filter&&!n.length;$(m).hidden=!!filter&&!n.length}
+  const none=$("none"),empty=!held.length&&!R.length&&!L.length&&!F.length;
+  none.hidden=!(filter&&empty);none.textContent=none.hidden?"":NONE[filter]||""}
+const NONE={open:"No trade is running.",buy:"No buy trade or buy signal right now.",sell:"No sell trade or sell signal right now.",wait:"No signal or forming setup is waiting right now."};
+for(const [k,n] of [["open","Open"],["buy","Buy"],["sell","Sell"],["wait","Wait"]]){const b=E("button",n);b.type="button";b.setAttribute("aria-pressed",false);
+  b.onclick=()=>{filter=filter===k?"":k;for(const c of $("filters").children)c.setAttribute("aria-pressed",c===b&&!!filter);draw()};$("filters").append(b)}
+$("q").oninput=draw;$("sort").onchange=draw;$("resort").onclick=()=>location.reload();
+tick();prices();
+</script>
