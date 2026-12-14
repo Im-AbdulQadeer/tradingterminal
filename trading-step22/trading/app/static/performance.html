@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Performance | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}</style>
+<body class="p-performance">
+<header><h1>Performance by strategy</h1><nav><a href="/">Home</a><a href="/trades">Trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<small>Real performance from closed trades, for each strategy. Nothing here is a back test: every number comes from a trade that actually closed. The stage beside each strategy is its lifecycle stage.</small>
+<small id="note"></small></header>
+<main>
+<section><h2>All strategies</h2><div class="scroll"><table id="perf"></table></div></section>
+<section><h2>How to read this</h2><ul>
+<li>Win rate is the share of closed trades that won. Profit factor is all the winning money divided by all the losing money; above 1 means the strategy earned more than it lost.</li>
+<li>Best and worst are the single best and worst closed trades of the strategy, in USDT.</li>
+<li>A strategy with few trades has not proven anything yet: one or two trades can look good or bad by luck alone.</li>
+<li>Past results are never a promise of future profit.</li></ul></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let pro=false;try{pro=localStorage.mode==="pro"}catch{}document.body.classList.toggle("mode-pro",pro);
+const E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const pc=v=>v==null?"n/a":(v*100).toFixed(0)+"%",f2=v=>v==null?"n/a":(+v).toFixed(2);
+const usd=v=>v==null?"n/a":(v>0?"+":"")+v.toFixed(2);
+function table(el,head,rows){const t=E("thead"),tr=E("tr");head.forEach(h=>tr.append(E("th",h)));t.append(tr);const b=E("tbody");
+  rows.forEach(r=>{const x=E("tr");r.forEach(c=>{const d=E("td",c.t??c);if(c.c)d.className=c.c;x.append(d)});b.append(x)});el.replaceChildren(t,b)}
+async function load(){
+  try{const r=await fetch("/api/performance",{signal:AbortSignal.timeout(8000)});if(r.status===401){location="/login";return}
+    const j=await r.json();
+    table($("perf"),["Strategy","Chart","Stage","Trades","Win","Net USDT","Profit factor","Best","Worst","A: trades / net","B: trades / net"],
+      j.strategies.map(s=>[s.id+" · "+s.name,s.tf,{t:s.stage,c:s.stage==="deployed"?"up":s.stage==="retired"?"down":s.stage==="shadow"?"dim":"warn"},
+        s.trades,pc(s.win_rate),{t:usd(s.net),c:s.net>0?"up":s.net<0?"down":""},f2(s.pf),{t:usd(s.best),c:"up"},{t:usd(s.worst),c:"down"},
+        `${s.by_account.A.trades} / ${usd(s.by_account.A.net)}`,`${s.by_account.B.trades} / ${usd(s.by_account.B.net)}`]));
+    $("note").textContent=""}catch{$("note").textContent="Offline. Showing old data."}
+}
+load();setInterval(()=>{if(!document.hidden)load()},15000);
+</script>

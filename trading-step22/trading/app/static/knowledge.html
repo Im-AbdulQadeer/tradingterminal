@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Knowledge | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}</style>
+<body class="p-knowledge">
+<header><h1>Knowledge</h1>
+<nav><a href="/">Home</a><a href="/trades">Trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<div class="tools"><button id="mode">Simple mode</button></div>
+<small>Every rule the platform uses, where it comes from, and what has been measured about it. A rule that has not been measured says so. Nothing here is a promise of profit.</small>
+<small id="note"></small></header>
+<main>
+<section><h2>Where the rules come from</h2><div id="sources"></div>
+<small>When sources disagree, results on real data decide. To add a source: give its text, transcript or a legal PDF to the building chat. Useful ideas become written rules here, and each one is back tested before it can make a strong signal.</small></section>
+<section><div class="row"><h2>Rules and their tests</h2><small id="count"></small></div><div id="ver" class="dim"></div><div class="tools" id="chips"></div><div id="rules"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+let pro=false,data=null,group="All";try{pro=localStorage.mode==="pro"}catch{}
+function setMode(){document.body.classList.toggle("mode-pro",pro);$("mode").textContent=pro?"Pro mode":"Simple mode";try{localStorage.mode=pro?"pro":"simple"}catch{}}
+$("mode").onclick=()=>{pro=!pro;setMode()};setMode();
+const pc=v=>v==null?"n/a":(v*100).toFixed(0)+"%",f2=v=>v==null?"n/a":(+v).toFixed(2),usd=v=>(v>0?"+":"")+(+v).toFixed(2)+" USDT";
+const when=ms=>new Date(ms).toLocaleString("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})+" PKT";
+const STATE={used:["Used","up"],waiting:["Not studied yet","warn"],missing:["Not provided","dim"]};
+function draw(j){
+  data=j;
+  $("sources").replaceChildren(...j.sources.map(s=>{const d=E("div",null,"src"),r=E("div",null,"row"),[t,c]=STATE[s.state]||[s.state,"dim"];
+    const name=E("b");if(s.url){const a=E("a",s.title);a.href=s.url;a.target="_blank";a.rel="noopener noreferrer";name.append(a)}else name.textContent=s.title;
+    r.append(name,E("span",t,"pill "+c));d.append(r,E("small",s.text));return d}));
+  const v=j.version;
+  $("ver").textContent=v?`Back test numbers are from rule version ${v.id} (${v.status}), made ${when(v.created)}. Open the Learning page for the full test.`:"No back test has finished yet, so no rule has back test numbers. Start one on the Learning page.";
+  $("count").textContent=`${j.n_rules} rules · ${j.tests_total} automated test checks · ${j.n_back} with back test numbers`;
+  const names=["All",...j.groups.map(g=>g.name)];
+  $("chips").replaceChildren(...names.map(n=>{const b=E("button",n);b.setAttribute("aria-pressed",n===group);b.onclick=()=>{group=n;draw(data)};return b}));
+  $("rules").replaceChildren(...j.groups.filter(g=>group==="All"||g.name===group).flatMap(g=>[E("h3",g.name),...g.rules.map(rule)]));
+}
+function rule(r){
+  const d=E("div",null,"rule"),h=E("div",null,"row");h.append(E("b",r.name),E("small","From the brief, "+r.ref));d.append(h,E("div",r.text));
+  const f=E("div",null,"facts");
+  f.append(E("span",`${r.tests.n} automated test checks`,"dim"));
+  if(r.back&&r.strategy){const b=r.back;f.append(E("span",`Back test: ${b.n} trades, win rate ${pc(b.win_rate)}, average R ${f2(b.avg_r)}, net ${usd(b.net)}`,b.net>0?"up":"down"))}
+  else if(r.back){const b=r.back;f.append(E("span",`Back test: strong part ${b.high.n} trades (avg R ${f2(b.high.avg_r)}), weak part ${b.low.n} trades (avg R ${f2(b.low.avg_r)})`,r.state==="ok"?"up":"down"))}
+  if(r.live){for(const a of["A","B"]){const x=r.live[a];f.append(E("span",`Live paper ${a}: ${x.n?`${x.n} trades, ${x.wins} won, net ${usd(x.net)}`:"no finished trades yet"}`,x.n?(x.net>0?"up":"down"):"dim"))}
+    const s=r.shadow;f.append(E("span",`Every setup (shadow): ${s.n?`${s.n} finished, win rate ${pc(s.win_rate)}, average R ${f2(s.avg_r)}`:"none finished yet"}`,"dim"))}
+  d.append(f);
+  if(r.note)d.append(E("small",r.note,r.state==="ok"?"up":r.state==="warn"?"warn":"dim"));
+  d.append(E("small","Code: "+r.module+" · tests: "+r.tests.files.join(", "),"pro dim"));
+  return d;
+}
+async function load(){
+  try{const r=await fetch("/api/knowledge",{signal:AbortSignal.timeout(10000)});if(r.status===401){location="/login";return}if(!r.ok)throw 0;draw(await r.json());$("note").textContent=""}
+  catch{$("note").textContent="Offline. Showing old data."}
+}
+load();setInterval(()=>{if(!document.hidden)load()},60000);
+</script>

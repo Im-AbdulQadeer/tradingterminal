@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>History | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}</style>
+<body class="p-history">
+<header><h1>History</h1>
+<nav><a href="/">Home</a><a href="/trades">Trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<div class="tools"><span class="seg"><button id="A">Account A</button><button id="B">Account B</button></span><button id="mode">Simple mode</button></div>
+<small>Every finished paper trade with its real fees. Times are Pakistan time. PKR is approximate. A past result is never a promise of future profit.</small>
+<small id="note"></small></header>
+<main>
+<section><h2>Filter</h2>
+<div class="filterbar"><input id="coin" type="search" placeholder="Coin, for example BTC" aria-label="Coin" size="14">
+<select id="days" aria-label="Period"><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="0" selected>All time</option></select>
+<select id="result" aria-label="Result"><option value="">Wins and losses</option><option value="win">Wins</option><option value="loss">Losses</option></select>
+<select id="side" aria-label="Side"><option value="">Buy and sell</option><option value="long">Buy (Long)</option><option value="short">Sell (Short)</option></select>
+<select id="kind" aria-label="Kind"><option value="">Strong and practice</option><option value="STRONG">Strong only</option><option value="PRACTICE">Practice only</option></select>
+<select id="reason" aria-label="Closed by"><option value="">Any ending</option><option value="target">Take profit</option><option value="stop">Stop loss</option><option value="break-even">Break-even</option><option value="trailing stop">Trailing stop</option><option value="liquidation">Liquidated</option><option value="time limit">Time limit</option><option value="opposite signal">Opposite signal</option><option value="setup broke">Setup broke</option><option value="bad news">Bad news</option></select>
+<select id="strategy" class="pro" aria-label="Strategy"><option value="">All strategies</option><option>S1</option><option>S2</option><option>S3</option><option>S4</option><option>S5</option><option>S6</option><option>S7</option><option>S8</option></select>
+<a class="btn" id="csv" href="/api/history.csv">Download CSV</a></div></section>
+
+<section><div class="row"><h2 id="sumtitle">Summary</h2><small id="sumnote"></small></div><div class="cards" id="sum"></div></section>
+
+<section><div class="scroll"><table id="t"></table></div>
+<div class="tools"><button id="prev">Newer</button><button id="next">Older</button><small id="page"></small></div></section>
+
+<section id="detail" hidden><div class="row"><h2 id="dtitle"></h2><button id="close">Close</button></div>
+<div class="grid2"><div><dl id="dl"></dl></div><div><canvas id="cv" aria-label="Chart of the candles before the trade opened, with entry, stop and target"></canvas><small id="cvnote"></small></div></div>
+<div id="dwhy"></div><div class="grid2"><div><b>Score</b><ul id="dparts"></ul></div><div><b>Checklist when it opened</b><ul id="dcheck"></ul></div></div>
+<div id="dmist"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),E=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const PAGE=100;let acc="A",pro=false,page=0,data=null,rate=278,sel=null;
+try{acc=localStorage.acc==="B"?"B":"A";pro=localStorage.mode==="pro"}catch{}
+const FIELDS=["coin","days","result","side","kind","reason","strategy"];
+function setMode(){document.body.classList.toggle("mode-pro",pro);$("mode").textContent=pro?"Pro mode":"Simple mode";try{localStorage.mode=pro?"pro":"simple"}catch{}}
+$("mode").onclick=()=>{pro=!pro;setMode();data&&draw(data)};setMode();
+function who(){for(const k of["A","B"])$(k).setAttribute("aria-pressed",k===acc)}
+for(const k of["A","B"])$(k).onclick=()=>{acc=k;try{localStorage.acc=k}catch{}who();page=0;sel=null;$("detail").hidden=true;load()};who();
+function query(extra){const p=new URLSearchParams({account:acc});for(const f of FIELDS){const v=$(f).value.trim();if(v&&!(f==="days"&&v==="0"))p.set(f,v)}for(const k in extra||{})p.set(k,extra[k]);return p.toString()}
+for(const f of FIELDS)$(f).onchange=$(f).oninput=()=>{page=0;load()};
+$("prev").onclick=()=>{page=Math.max(0,page-1);load()};$("next").onclick=()=>{page++;load()};
+$("close").onclick=()=>{sel=null;$("detail").hidden=true;data&&draw(data)};
+
+const usd=(v,d=2)=>v==null?"n/a":(v>0?"+":"")+v.toFixed(d);
+const pkr=v=>v==null?"n/a":(v>0?"+":"")+Math.round(v*rate).toLocaleString("en-US");
+const num=v=>v==null?"n/a":+(+v).toPrecision(8)+"";
+const cls=v=>v>0?"up":v<0?"down":"";
+const dur=s=>s==null?"n/a":s<90?Math.round(s)+" s":s<5400?Math.round(s/60)+" min":s<172800?(s/3600).toFixed(1)+" h":(s/86400).toFixed(1)+" d";
+const when=ms=>new Date(ms).toLocaleString("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+const pcn=v=>v==null?"n/a":(v*100).toFixed(0)+"%";
+const word=r=>r.result==="win"?"▲ Win":r.result==="loss"?"▼ Loss":"Even";
+
+function draw(j){
+  data=j;rate=j.rate;const s=j.summary;
+  $("sumtitle").textContent="Summary of "+j.total+" trade"+(j.total===1?"":"s");
+  $("sumnote").textContent=j.open?`${j.open} trade${j.open===1?" is":"s are"} still open and not counted.`:"";
+  const cards=[["Net profit / loss",(s.net>0?"▲ ":s.net<0?"▼ ":"")+usd(s.net)+" USDT",cls(s.net),pkr(s.net)+" PKR (approx.)"],["Win rate",pcn(s.win_rate),"",`${s.wins} win${s.wins===1?"":"s"}, ${s.losses} loss${s.losses===1?"":"es"}`],
+    ["Fees paid",s.fees.toFixed(2)+" USDT","",pkr(-s.fees).replace("-","")+" PKR (approx.)"],["Average length",dur(s.avg_s),"",""]];
+  if(pro)cards.push(["Profit factor",s.pf==null?(s.net>0?"no loss":"n/a"):s.pf.toFixed(2),"",""],["Worst drawdown",s.max_dd.toFixed(2)+" USDT","",s.max_dd_pct.toFixed(1)+"%"],["Average R",s.avg_r==null?"n/a":s.avg_r.toFixed(2),"",""],["Funding paid",usd(s.funding,4)+" USDT","",""]);
+  $("sum").replaceChildren(...cards.map(([a,b,c,d])=>{const x=E("div");x.append(E("small",a),E("b",b,c));if(d)x.append(E("small",d));return x}));
+  const head=["Closed (PKT)","Coin","Side","Entry","Exit","Length","Margin","Lev.","Risk","Fees","Net USDT","Net PKR","Result","Closed by","Mistake"];
+  if(pro)head.push("Kind","Strategy","Score","ROE","R");
+  const t=E("thead"),tr=E("tr");head.forEach((h,i)=>{const th=E("th",h);if(i>=head.length-(pro?5:0))th.className="pro";if(h==="Closed by"||h==="Mistake")th.className+=" l";tr.append(th)});t.append(tr);
+  const b=E("tbody");
+  for(const r of j.rows){
+    const x=E("tr");if(sel===r.id)x.className="on";
+    const cells=[[when(r.closed)],[r.coin],[r.side==="long"?"▲ Buy":"▼ Sell",r.side==="long"?"up":"down"],[num(r.entry)],[r.exit==null?"liquidated":num(r.exit)],[dur(r.duration_s)],[r.margin.toFixed(2)],[r.leverage+"x"],[r.risk_usdt==null?"n/a":r.risk_usdt.toFixed(2)],[r.fees.toFixed(4)],
+      [usd(r.net),cls(r.net)],[pkr(r.net),cls(r.net)],[word(r),cls(r.net)],[r.reason_text,"l"],[r.mistake||"-","l wrap dim"]];
+    if(pro)cells.push([r.kind||"n/a"],[r.strategy||"n/a"],[r.score==null?"n/a":r.score],[usd(r.roe,1)+"%",cls(r.roe)],[r.r==null?"n/a":r.r.toFixed(2),cls(r.r)]);
+    cells.forEach(([v,c],i)=>{const td=E("td",v,c||"");if(pro&&i>=cells.length-5)td.className+=" pro";x.append(td)});
+    x.onclick=()=>open(r.id);b.append(x);
+  }
+  if(!j.rows.length){const x=E("tr"),td=E("td",j.total?"No trades on this page.":"No finished trades match these filters yet.","dim");td.colSpan=head.length;x.append(td);b.append(x)}
+  $("t").replaceChildren(t,b);
+  const from=j.total?j.offset+1:0,to=j.offset+j.rows.length;
+  $("page").textContent=j.total?`Trades ${from} to ${to} of ${j.total}, newest first`:"";
+  $("prev").disabled=page===0;$("next").disabled=to>=j.total;
+  $("csv").href="/api/history.csv?"+query();
+}
+async function load(){
+  try{const r=await fetch("/api/history?"+query({limit:PAGE,offset:page*PAGE}),{signal:AbortSignal.timeout(10000)});if(r.status===401){location="/login";return}
+    if(!r.ok)throw 0;draw(await r.json());$("note").textContent=""}catch{$("note").textContent="Offline. Showing old data."}
+}
+async function open(id){
+  sel=id;data&&draw(data);
+  try{const r=await fetch(`/api/history/${id}?account=${acc}`);if(!r.ok)throw 0;const j=await r.json();rate=j.rate;detail(j.trade)}catch{$("note").textContent="This trade could not be loaded."}
+}
+function detail(d){
+  $("detail").hidden=false;
+  $("dtitle").textContent=`${d.coin} ${d.side==="long"?"BUY (Long)":"SELL (Short)"}, ${when(d.closed)}`;
+  const rows=[["Result",word(d)+" · "+d.reason_text,cls(d.net)],["Net profit / loss",usd(d.net,4)+" USDT ("+pkr(d.net)+" PKR approx.)",cls(d.net)],
+    ["Before fees",usd(d.gross,4)+" USDT"],["Fees paid",d.fees.toFixed(4)+" USDT"],["Funding paid",usd(d.funding,4)+" USDT"],["Return on margin",usd(d.roe,1)+"%",cls(d.roe)],
+    ["Result in risk units (R)",d.r==null?"n/a":d.r.toFixed(2)+" R",cls(d.r)],["Margin and leverage",`${d.margin.toFixed(2)} USDT × ${d.leverage}x = ${d.notional.toFixed(2)} USDT position`],
+    ["Risk per trade",d.risk_usdt==null?"n/a":d.risk_usdt.toFixed(2)+" USDT"],
+    ["Entry",num(d.entry)],["Exit",d.exit==null?"liquidated":num(d.exit)],["Stop loss / take profit",`${num(d.stop)} / ${num(d.target)}`],["Liquidation price (estimate)",num(d.liquidation)],
+    ["Time in trade",dur(d.duration_s)],["Opened",when(d.opened)]];
+  if(d.best!=null)rows.push(["Best price during the trade",num(d.best)+(d.best_r==null?"":` (${usd(d.best_r,2)} R)`)],["Worst price during the trade",num(d.worst)+(d.worst_r==null?"":` (${usd(d.worst_r,2)} R)`)]);
+  else rows.push(["Best and worst price","Not recorded for this trade"]);
+  if(d.partial)rows.push(["Half sold",`${num(d.partial.price)} · ${usd(d.partial.net,4)} USDT (half the trade, at the first target)`]);
+  (d.trail||[]).forEach(m=>rows.push(["Stop moved",`${num(m.old)} → ${num(m.new)} (${m.reason}) · ${when(m.t)}`]));
+  if(d.expected_lo!=null)rows.push(["Expected length (estimate)",dur(d.expected_lo)+" to "+dur(d.expected_hi)]);
+  if(pro){rows.push(["Kind",d.kind||"n/a"],["Strategy",(d.strategy||"n/a")+(d.name?" · "+d.name:"")],["Chart",d.tf||"n/a"],["Score",d.score==null?"n/a":d.score+" / 100"]);
+    if(d.planned_entry!=null)rows.push(["Planned entry",num(d.planned_entry)]);if(d.atr!=null)rows.push(["ATR then",num(d.atr)])}
+  $("dl").replaceChildren(...rows.flatMap(([a,b,c])=>[E("dt",a),E("dd",b,c||"")]));
+  $("dwhy").replaceChildren(d.why?E("div","Why it was opened: "+d.why):E("small","The reason for this trade was not saved (it was opened before step 8).","dim"));
+  $("dparts").replaceChildren(...(d.parts||[]).map(p=>E("li",`${p.name}: ${p.points} of ${p.max}`)));if(!(d.parts||[]).length)$("dparts").replaceChildren(E("small","Not saved for this trade.","dim"));
+  $("dcheck").replaceChildren(...(d.checklist||[]).map(c=>E("li",(c.ok===true?"✔ ":c.ok===false?"✘ ":"? ")+c.label,c.ok===true?"up":c.ok===false?"down":"dim")));if(!(d.checklist||[]).length)$("dcheck").replaceChildren(E("small","Not saved for this trade.","dim"));
+  const tags=Object.values(d.tag_text||{});
+  $("dmist").replaceChildren(...(d.net<0?(tags.length?[E("b","Mistakes found"),...tags.map(x=>E("div",x,"down"))]:[E("small","No known mistake was found in the facts saved for this trade. A loss can also be a normal part of trading.","dim")]):tags.length?[E("small","Warnings, even though it won: "+tags.join(" "),"dim")]:[]));
+  chart(d);$("detail").scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+function chart(d){
+  const cv=$("cv"),snap=d.snap;
+  if(!snap||!snap.bars||!snap.bars.length){cv.style.display="none";$("cvnote").textContent="No chart was saved for this trade (a 1 minute signal, or opened before step 8).";return}
+  cv.style.display="block";$("cvnote").textContent=`Last ${snap.bars.length} closed ${snap.tf} candles before the trade opened, with its entry, stop, take profit${d.exit==null?"":" and exit"}.`;
+  const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;
+  const g=cv.getContext("2d");g.scale(dpr,dpr);const cs=getComputedStyle(document.body),col=n=>cs.getPropertyValue(n).trim()||"#888";
+  const bars=snap.bars,lines=[["Entry",d.entry,col("--accent")],["Stop",d.stop,col("--down")],["Target",d.target,col("--up")]];if(d.exit!=null)lines.push(["Exit",d.exit,col("--warn")]);
+  let lo=Math.min(...bars.map(b=>b[3]),...lines.map(l=>l[1])),hi=Math.max(...bars.map(b=>b[2]),...lines.map(l=>l[1]));const pad=(hi-lo)*.06||1;lo-=pad;hi+=pad;
+  const L=6,R=74,T=8,B=8,pw=W-L-R,ph=H-T-B,n=bars.length,step=pw/(n+6),y=v=>T+(hi-v)/(hi-lo)*ph;
+  g.clearRect(0,0,W,H);g.font="11px system-ui";g.textBaseline="middle";
+  bars.forEach((b,i)=>{const x=L+(i+.5)*step,up=b[4]>=b[1];g.strokeStyle=g.fillStyle=up?col("--up"):col("--down");g.beginPath();g.moveTo(x,y(b[2]));g.lineTo(x,y(b[3]));g.stroke();
+    const top=y(Math.max(b[1],b[4])),h=Math.max(1,Math.abs(y(b[1])-y(b[4])));g.fillRect(x-step*.35,top,step*.7,h)});
+  const x0=L+n*step;g.setLineDash([3,4]);g.strokeStyle=col("--dim");g.beginPath();g.moveTo(x0,T);g.lineTo(x0,H-B);g.stroke();
+  for(const[name,v,c]of lines){g.setLineDash(name==="Exit"?[2,3]:[]);g.strokeStyle=c;g.fillStyle=c;g.beginPath();g.moveTo(L,y(v));g.lineTo(W-R+4,y(v));g.stroke();g.fillText(name+" "+num(v),W-R+8,y(v))}
+  g.setLineDash([]);
+}
+addEventListener("resize",()=>{if(!$("detail").hidden&&sel!=null)open(sel)});
+load();setInterval(()=>{if(!document.hidden&&page===0)load()},15000);
+</script>

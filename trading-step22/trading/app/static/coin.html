@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Coin</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}.nw{padding:8px 0;border-top:1px solid var(--line)}.nw:first-child{border-top:0}.nw a{font-weight:600}.nw .up{color:var(--up)}.nw .down{color:var(--down)}.nw .fresh{color:var(--warn);font-weight:700}
+/* step 17: the Live news box sizes itself to its news. Its headlines flow into as many columns as the box is wide, so a long list gets wide instead of
+   long (a box with many headlines takes the full width on a PC and the boxes after it move up into the gaps), a short list stays a small box. The
+   chart and every other box on this page are untouched. */
+body.p-coin #liveNews{align-self:start}
+body.p-coin #liveNews #newsBody{display:block;column-width:340px;column-gap:14px}
+body.p-coin #liveNews #newsBody>.nw{break-inside:avoid;background:var(--card2);border:0;border-radius:14px;padding:10px 12px;margin:0 0 8px}
+body.p-coin #liveNews #newsBody>small{display:block}
+@media(min-width:900px){body.p-coin aside{grid-auto-flow:row dense}body.p-coin #liveNews.wide{grid-column:1/-1}body.p-coin #liveNews.wide #newsBody{column-width:380px}}
+/* step 19: the history of this coin by strategy (own classes only; the rest of the page is untouched) */
+.hs{display:grid;gap:5px;padding-top:10px;border-top:1px solid var(--line)}.hs:first-child{padding-top:0;border-top:0}
+.hs-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.hs-head b{font-size:14.5px}.hs-head small{white-space:nowrap}
+.hs-when{text-align:right;margin-top:-3px}.hs-note{font-size:12px;color:var(--dim);margin:2px 0 0}
+</style>
+<body class="p-coin">
+<header>
+ <div class="row"><a href="/" class="back">&larr; All coins</a><span class="status"><button id="mode">Simple mode</button> <span id="dot">Connecting</span> <span id="clock" class="dim"></span></span></div>
+ <nav class="top"><a href="/trades">Trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+ <div class="row"><h1 id="name"></h1><small id="note"></small></div>
+ <div class="row quote"><span id="price">Loading</span><span id="change"></span></div>
+ <div class="stats"><small id="mark"></small><small id="funding"></small><small id="vol"></small></div>
+ <div class="sigbar" id="sigbar" aria-live="polite"><span class="big">NO TRADE</span><span class="lbl">Analysing this coin</span></div>
+</header>
+<main>
+ <div id="wrap">
+  <div class="tools" id="tools"></div>
+  <div id="ovnote" class="dim" role="status"></div>
+  <div id="menu" hidden></div>
+  <div id="box"><div id="legend"></div><div id="legend2"></div><div id="chart"></div><div id="msg" role="status"></div></div>
+ </div>
+ <aside>
+  <section id="plan"><h2>Trade plan</h2><div id="planBody"></div></section>
+  <section><div class="row"><h2>Open trade</h2><span class="seg"><button id="A">Account A</button><button id="B">Account B</button></span></div><div id="open"></div><div id="tradeExtra"></div></section>
+  <section class="pro" id="breakdown"><h2>Score breakdown</h2><div id="breakBody"></div></section>
+  <section class="pro" id="checks"><h2>Checklists</h2><div id="checkBody"></div></section>
+  <section><h2>Analysis in simple words</h2><div id="analysis"></div></section>
+  <section class="news" id="liveNews"><div class="row"><h2 id="newsTitle">Live news</h2><small id="newsInfo" class="dim"></small></div><div id="newsBody"><small class="dim">Loading news</small></div></section>
+  <section class="pat"><h2>Research: patterns found now</h2><div id="patterns"></div></section>
+  <section id="byStrat"><h2 id="byStratTitle">History by strategy</h2><div id="byStratBody" class="hsbody"><small class="dim">Loading</small></div></section>
+  <section><h2 id="pastTitle">Past trades</h2><div id="past"></div></section>
+ </aside>
+</main>
+<footer>Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a> Lightweight Charts&trade;. Times are Pakistan time (PKT). Data: Binance Futures, public.</footer>
+<script src="/static/lightweight-charts.js"></script>
+<script src="/static/overlays.js"></script>
+<script src="/static/timers.js?v=1"></script>
+<script>
+const $=id=>document.getElementById(id), L=LightweightCharts, PKT=18000;
+const S=decodeURIComponent(location.pathname.split("/").pop()), NAME=S.replace(/USDT$/,"");
+const TFS={"1m":1,"3m":3,"5m":5,"15m":15,"30m":30,"1h":60,"2h":120,"4h":240,"6h":360,"12h":720,"1d":1440,"1w":10080};
+const WHY={stop:"Stop loss hit",target:"Take profit hit",liquidation:"Liquidated","time limit":"48 hour limit","break-even":"Stopped at the entry price (break-even)","trailing stop":"Trailing stop hit"};
+let tf="15m", acc="A", bars=[], seq=0, reloading=false, col={}, money=null, lines=[], marks, shown="", noMore=false, busy=false, fixedTick=null;
+let ind=false, sel=new Set(Overlays.KEYS.filter(k=>k.on).map(k=>k.id)), ovSeq=0, ovTimer=0, ovTry=0, ovLast=null, ovMarks=[], tradeMarks=[];
+try{if(TFS[localStorage.tf])tf=localStorage.tf;if(localStorage.acc==="B")acc="B";ind=localStorage.ind==="1";
+  if(localStorage.indSel){const ids=JSON.parse(localStorage.indSel),ok=Overlays.KEYS.map(k=>k.id);sel=new Set(ids.filter(i=>ok.includes(i)))}}catch{}
+document.title=NAME+" | Zero Money Trading Terminal";$("name").textContent=NAME+" / USDT perpetual";
+
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const chart=L.createChart($("chart"),{autoSize:true,layout:{fontSize:13,fontFamily:'Manrope,system-ui,sans-serif',attributionLogo:true},
+  crosshair:{mode:L.CrosshairMode.Normal},handleScroll:{vertTouchDrag:false},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:6}});
+const candles=chart.addSeries(L.CandlestickSeries,{}), vol=chart.addSeries(L.HistogramSeries,{priceFormat:{type:"volume"},priceScaleId:"",lastValueVisible:false,priceLineVisible:false});
+candles.priceScale().applyOptions({scaleMargins:{top:.08,bottom:.24}});vol.priceScale().applyOptions({scaleMargins:{top:.8,bottom:0}});
+marks=L.createSeriesMarkers(candles,[]);
+function applyMarks(){marks.setMarkers(tradeMarks.concat(ovMarks).sort((a,b)=>a.time-b.time))}   // trade arrows and indicator arrows together
+const OV=Overlays.create({L,chart,candles,getBars:()=>bars,size:()=>TFS[tf]*6e4,ts:ms=>ms/1000+PKT,css,onMarks:m=>{ovMarks=m;applyMarks()}});
+candles.applyOptions({autoscaleInfoProvider:orig=>{  // keep an open trade's stop and target inside the chart
+  const r=orig(), o=window.view&&window.view.open;
+  if(r&&o){r.priceRange.minValue=Math.min(r.priceRange.minValue,o.stop,o.target);r.priceRange.maxValue=Math.max(r.priceRange.maxValue,o.stop,o.target)}
+  return r}});
+
+const ts=ms=>ms/1000+PKT, cd=b=>({time:ts(b[0]),open:b[1],high:b[2],low:b[3],close:b[4]}), vd=b=>({time:ts(b[0]),value:b[5],color:(b[4]>=b[1]?col.up:col.down)+"66"});
+function setAll(){candles.setData(bars.map(cd));vol.setData(bars.map(vd));drawTrades();OV.restyle()}
+function theme(){
+  col={up:css("--up"),down:css("--down")};
+  chart.applyOptions({layout:{background:{type:"solid",color:css("--card")},textColor:css("--dim")},grid:{vertLines:{color:css("--grid")},horzLines:{color:css("--grid")}},
+    rightPriceScale:{borderColor:css("--grid")},timeScale:{borderColor:css("--grid")}});
+  candles.applyOptions({upColor:col.up,downColor:col.down,borderUpColor:col.up,borderDownColor:col.down,wickUpColor:col.up,wickDownColor:col.down});
+  shown="";if(bars.length)setAll();
+}
+addEventListener("themechange",theme);theme();
+
+function digits(tick,ref){
+  if(tick){candles.applyOptions({priceFormat:{type:"price",precision:(tick.split(".")[1]||"").length,minMove:+tick}});return}
+  const p=ref>=1000?2:ref>=1?4:6;candles.applyOptions({priceFormat:{type:"price",precision:p,minMove:10**-p}});
+}
+const px=v=>v==null?"Unavailable":candles.priceFormatter().format(v);
+const big=v=>v>=1e9?(v/1e9).toFixed(2)+"B":v>=1e6?(v/1e6).toFixed(1)+"M":v>=1e3?(v/1e3).toFixed(1)+"K":v.toFixed(2);
+const pkt=ms=>new Date(ms).toLocaleString("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+
+/* legend: bar under the crosshair, else the newest bar */
+function legend(b){
+  if(!b){$("legend").textContent="";return}
+  const up=b[4]>=b[1], pct=(b[4]/b[1]-1)*100, p=px;
+  $("legend").innerHTML=`O ${p(b[1])} H ${p(b[2])} L ${p(b[3])} C ${p(b[4])} <span class="${up?"up":"down"}">${up?"▲":"▼"} ${Math.abs(pct).toFixed(2)}%</span> <span class="dim">Vol ${big(b[5])}</span>`;
+}
+chart.subscribeCrosshairMove(p=>{
+  const d=p.time&&p.seriesData.get(candles), t=d&&bars.find(b=>ts(b[0])===p.time);
+  legend(t||bars[bars.length-1]);
+  $("legend2").textContent=p.time?OV.note((p.time-PKT)*1000):"";
+});
+
+/* history */
+async function load(){
+  const my=++seq;noMore=false;
+  try{
+    const r=await fetch(`/api/candles/${S}?tf=${tf}`,{signal:AbortSignal.timeout(15000)});
+    if(r.status===401){location="/login";return}
+    const j=await r.json();if(my!==seq)return;
+    if(!r.ok)throw new Error(j.error);
+    bars=j.bars;if(!fixedTick&&bars.length)digits(null,bars[bars.length-1][4]);
+    setAll();legend(bars[bars.length-1]);$("msg").textContent="";
+    chart.timeScale().setVisibleLogicalRange({from:bars.length-120,to:bars.length+6});
+    ovLoad();
+  }catch(e){if(my===seq){$("msg").textContent=(e.message||"Candles unavailable")+" Retrying.";setTimeout(()=>my===seq&&load(),5000)}}
+}
+async function older(){
+  if(busy||noMore||!bars.length||bars.length>=5000)return;
+  busy=true;const my=seq;
+  try{
+    const r=await fetch(`/api/candles/${S}?tf=${tf}&end=${bars[0][0]-1}`,{signal:AbortSignal.timeout(15000)});
+    const j=await r.json();if(my!==seq||!r.ok)return;
+    if(!j.bars.length){noMore=true;return}
+    const keep=chart.timeScale().getVisibleLogicalRange(), n=j.bars.length;
+    bars=j.bars.concat(bars);setAll();ovLater(800);
+    if(keep)chart.timeScale().setVisibleLogicalRange({from:keep.from+n,to:keep.to+n});
+  }catch{}finally{busy=false}
+}
+chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<10)older()});
+
+/* live: the server sends the previous and the forming bar every second */
+function patch(live){
+  if(!live||!bars.length)return;
+  if(live[0][0]>bars[bars.length-1][0]){if(!reloading){reloading=true;load().finally(()=>reloading=false)}return}  // missed bars while the page was hidden
+  for(const b of live){
+    const i=bars.findLastIndex(x=>x[0]===b[0]);
+    if(i<0){bars.push(b);candles.update(cd(b));vol.update(vd(b));ovTry=0;ovLater(2500)}   // a candle just closed: new indicator data soon
+    else if(bars[i].some((v,j)=>v!==b[j])){bars[i]=b;candles.update(cd(b),i<bars.length-1);vol.update(vd(b),i<bars.length-1)}
+  }
+  legend(bars[bars.length-1]);
+}
+
+/* trades on the chart */
+const start=ms=>{const s=TFS[tf]*6e4,w=tf==="1w"?4*864e5:0;return(Math.floor((ms-w)/s)*s+w)};
+function drawTrades(){
+  const d=window.view||{trades:[],open:null}, key=JSON.stringify([d.open&&[d.open.entry,d.open.stop,d.open.target],d.trades.map(t=>t.id),tf,bars.length&&bars[0][0]]);
+  if(key===shown)return;shown=key;
+  for(const l of lines)candles.removePriceLine(l);lines=[];
+  const o=d.open, add=(price,color,title,style)=>lines.push(candles.createPriceLine({price,color,title,lineWidth:1,lineStyle:style,axisLabelVisible:true}));
+  if(o){add(o.entry,css("--accent"),"Entry",0);add(o.stop,col.down,"Stop loss",2);add(o.target,col.up,"Take profit",2);add(o.liquidation,css("--dim"),"Liquidation",1)}
+  const m=[], first=bars.length?bars[0][0]:0, buy=t=>t.side==="long";
+  for(const t of o?[o,...d.trades]:d.trades){
+    if(start(t.opened)>=first)m.push({time:ts(start(t.opened)),position:buy(t)?"belowBar":"aboveBar",shape:buy(t)?"arrowUp":"arrowDown",color:buy(t)?col.up:col.down,text:buy(t)?"BUY":"SELL"});
+    if(t.closed&&start(t.closed)>=first)m.push({time:ts(start(t.closed)),position:"inBar",shape:"circle",color:t.net>=0?col.up:col.down,text:"Exit "+(t.net>=0?"▲ +":"▼ ")+t.net.toFixed(2)});
+  }
+  tradeMarks=m.sort((a,b)=>a.time-b.time);applyMarks();
+}
+
+/* indicators (step 5E): the server sends what to draw, overlays.js draws it */
+function ovStatus(t){$("ovnote").textContent=t}
+function ovShow(){const c=OV.counts();ovStatus(`Showing ${c.items} drawings and ${c.marks} arrows. Drawn from closed candles up to ${pkt(ovLast)} PKT.`)}
+function ovLater(ms){clearTimeout(ovTimer);if(ind)ovTimer=setTimeout(ovLoad,ms)}
+async function ovLoad(){
+  if(!ind||!bars.length)return;
+  const my=++ovSeq, mytf=tf;ovStatus("Loading indicators...");
+  try{
+    const r=await fetch(`/api/overlays/${S}?tf=${tf}&bars=${bars.length}`,{signal:AbortSignal.timeout(25000)});
+    if(r.status===401){location="/login";return}
+    const j=await r.json();if(my!==ovSeq||mytf!==tf)return;
+    if(!r.ok)throw new Error(j.error||"Indicators unavailable.");
+    if(!j.ok){OV.clear();ovLast=null;ovStatus("Not enough closed candles on this timeframe yet.");return}
+    OV.setData(j);ovLast=j.last;ovShow();
+    const want=bars.length>1?bars[bars.length-2][0]:j.last;    // the newest closed candle must be in it; Binance can be a moment late
+    if(j.last<want&&ovTry++<3)ovLater(5000);else ovTry=0;
+  }catch(e){if(my===ovSeq){ovStatus((e.message||"Indicators unavailable.")+" Retrying.");ovLater(15000)}}
+}
+function setInd(on){
+  ind=on;try{localStorage.ind=on?"1":"0"}catch{}
+  indBtn.setAttribute("aria-pressed",on);OV.setOn(on);
+  if(on)ovLoad();else{clearTimeout(ovTimer);ovSeq++;ovStatus("Indicators are off. The chart shows candles only.")}
+}
+function saveSel(){try{localStorage.indSel=JSON.stringify([...sel])}catch{}}
+function buildMenu(){
+  const m=$("menu");m.replaceChildren();
+  for(const k of Overlays.KEYS){
+    const l=document.createElement("label"),i=document.createElement("input"),n=document.createElement("span"),d=document.createElement("small");
+    i.type="checkbox";i.checked=sel.has(k.id);n.textContent=k.name;d.textContent=k.info;d.className="dim";i.dataset.id=k.id;
+    i.onchange=()=>{i.checked?sel.add(k.id):sel.delete(k.id);saveSel();OV.setSelection([...sel]);if(!ind)setInd(true);else if(ovLast!=null)ovShow()};
+    l.append(i,n,d);m.append(l);
+  }
+  const acts=document.createElement("div");acts.className="acts";
+  for(const [name,all] of [["All on",true],["All off",false]]){
+    const b=document.createElement("button");b.textContent=name;
+    b.onclick=()=>{sel=new Set(all?Overlays.KEYS.map(k=>k.id):[]);saveSel();for(const i of m.querySelectorAll("input"))i.checked=all;OV.setSelection([...sel]);if(all&&!ind)setInd(true);else if(ovLast!=null)ovShow()};
+    acts.append(b);
+  }
+  const fine=document.createElement("small");fine.className="fine dim";
+  fine.textContent="Everything is drawn from closed candles only, so it does not move after it appears. Patterns are shown as found; how often they win is measured in a later step. Entry, stop and target are estimates, not advice and not a promise of profit.";
+  m.append(acts,fine);
+}
+
+/* side panel */
+const pkr=v=>Math.round(v*(money||278)).toLocaleString("en-US")+" PKR";
+function line(label,value,cls){const r=document.createElement("div");r.className="line";const a=document.createElement("small"),b=document.createElement("span");a.textContent=label;b.textContent=value;if(cls)b.className=cls;r.append(a,b);return r}
+const money2=v=>`${v>0?"▲ +":v<0?"▼ ":""}${v.toFixed(2)} USDT (${pkr(v)})`;
+function panel(d){
+  const o=d.open, box=$("open");
+  if(!o){box.replaceChildren(Object.assign(document.createElement("small"),{textContent:`No open trade on ${NAME} in Account ${acc}.`}))}
+  else{
+    const up=o.pnl_now>0?"up":o.pnl_now<0?"down":"";
+    box.replaceChildren(line("Side",o.side==="long"?"BUY (Long)":"SELL (Short)"),
+      line("Profit or loss now",o.pnl_now==null?"Unavailable":money2(o.pnl_now)+` · ROE ${o.roe_now.toFixed(1)}%`,up),
+      line("Entry",px(o.entry)),line("Stop loss",px(o.stop),"down"),line("Take profit",px(o.target),"up"),line("Reward to risk (before fees)",Math.abs(o.entry-o.stop)>0?(Math.abs(o.target-o.entry)/Math.abs(o.entry-o.stop)).toFixed(2):"Unavailable"),
+      line("Margin / leverage",`${o.margin.toFixed(2)} USDT / ${o.leverage}x`),line("Position size",o.notional.toFixed(2)+" USDT"),
+      line("Risk per trade",o.risk_usdt==null?"Unavailable":o.risk_usdt.toFixed(2)+" USDT"),
+      line("Locked margin",o.locked_margin==null?"Unavailable":o.locked_margin.toFixed(2)+" USDT"),line("Free margin",o.free_margin==null?"Unavailable":o.free_margin.toFixed(2)+" USDT"),
+      line("Equity",o.equity==null?"Unavailable":o.equity.toFixed(2)+" USDT"),
+      line("Liquidation (estimate)",px(o.liquidation)+(o.liq_distance_pct==null?"":` · ${o.liq_distance_pct.toFixed(1)}% away`)),line("Opened",pkt(o.opened)+" PKT"),
+      ...(o.partial?[line("Half sold",`Sold half at ${px(o.partial.price)} · ${money2(o.partial.net)}`)]:[]),
+      ...((o.trail||[]).map(m=>line("Stop moved",`${px(m.old)} → ${px(m.new)} (${m.reason})`))));
+  }
+  $("pastTitle").textContent=`Past trades on ${NAME} (Account ${acc})`;
+  const rows=d.trades.map(t=>{
+    const div=document.createElement("div");div.className="trade";
+    div.append(line(pkt(t.closed)+" PKT",(t.side==="long"?"BUY":"SELL")+" · "+(WHY[t.reason]||t.reason)),
+      line(`Entry ${px(t.entry)} → exit ${t.exit==null?"liquidated":px(t.exit)}`,money2(t.net),t.net>0?"up":t.net<0?"down":""),
+      line("Risk per trade",t.risk_usdt==null?"Unavailable":t.risk_usdt.toFixed(2)+" USDT"));return div;
+  });
+  $("past").replaceChildren(...(rows.length?rows:[Object.assign(document.createElement("small"),{textContent:`No closed trades on ${NAME} in Account ${acc} yet.`})]));
+}
+
+/* one request per second */
+async function tick(){
+  if(!document.hidden)try{
+    const mytf=tf, myacc=acc, r=await fetch(`/api/coin/${S}?tf=${tf}&account=${acc}`,{signal:AbortSignal.timeout(5000)});
+    if(r.status===401){location="/login";return}
+    if(r.status===404){$("price").textContent="Unknown coin";$("dot").textContent="";return}
+    if(!r.ok)throw 0;
+    const d=await r.json(), c=d.coin;money=d.rate;
+    if(d.tick&&d.tick!==fixedTick){fixedTick=d.tick;digits(d.tick)}
+    if(c){
+      $("price").textContent=px(c.price);
+      const v=c.change;$("change").textContent=v==null?"24h Unavailable":(v>=0?"▲ ":"▼ ")+Math.abs(v).toFixed(2)+"% in 24h";$("change").className=v==null?"":v>=0?"up":"down";
+      $("mark").textContent="Mark "+px(c.mark)+(c.index==null?"":` · Index ${px(c.index)} · Basis ${px(c.mark-c.index)}`);$("funding").textContent="Funding "+(c.funding==null?"Unavailable":(c.funding*100).toFixed(4)+"%");$("vol").textContent="24h volume "+(c.volume?big(c.volume)+" USDT":"Unavailable");
+      $("dot").textContent=c.delayed?"🟡 Delayed, no new trades":"🟢 Live";$("note").textContent=Math.abs(v)>40?"Volatile, no new trades":"";
+    }else{$("price").textContent="Not live";$("note").textContent="Not on the trading list: "+(d.removed||"unknown");$("dot").textContent="🟡 History only"}
+    if(mytf===tf&&d.bars)patch(d.bars);
+    if(myacc===acc){window.view=d;drawTrades();panel(d)}
+  }catch{$("dot").textContent="🔴 Offline, prices are old"}
+  $("clock").textContent=new Date().toLocaleTimeString("en-GB",{timeZone:"Asia/Karachi"})+" PKT";
+  setTimeout(tick,1000);
+}
+
+/* controls */
+const indBtn=document.createElement("button"), pick=document.createElement("button");
+indBtn.className="ind";indBtn.textContent="Indicators";indBtn.onclick=()=>setInd(!ind);
+pick.className="ind";pick.textContent="Choose";pick.setAttribute("aria-expanded","false");
+pick.onclick=()=>{const open=$("menu").hidden;$("menu").hidden=!open;pick.setAttribute("aria-expanded",open);pick.textContent=open?"Close":"Choose"};
+$("tools").append(indBtn,pick);
+for(const k in TFS){const b=document.createElement("button");b.className="tf";b.textContent=k==="1d"?"1D":k==="1w"?"1W":k;b.setAttribute("aria-pressed",k===tf);
+  b.onclick=()=>{tf=k;try{localStorage.tf=k}catch{}for(const x of $("tools").querySelectorAll(".tf"))x.setAttribute("aria-pressed",x===b);bars=[];OV.clear();ovLast=null;load()};$("tools").append(b)}
+const full=document.createElement("button");full.textContent="Full screen";$("tools").append(full);
+function setFull(on){
+  $("wrap").classList.toggle("full",on);full.textContent=on?"Exit full screen":"Full screen";document.body.style.overflow=on?"hidden":"";
+  chart.applyOptions({handleScroll:{vertTouchDrag:on}});
+}
+full.onclick=()=>{const on=!$("wrap").classList.contains("full");setFull(on);
+  try{if(on&&$("wrap").requestFullscreen)$("wrap").requestFullscreen().catch(()=>{});else if(!on&&document.fullscreenElement)document.exitFullscreen()}catch{}};
+document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)setFull(false)});
+for(const k of["A","B"]){$(k).setAttribute("aria-pressed",k===acc);$(k).onclick=()=>{acc=k;try{localStorage.acc=k}catch{}
+  for(const x of["A","B"])$(x).setAttribute("aria-pressed",x===k);window.view=null;shown="";drawTrades()}}
+buildMenu();OV.setSelection([...sel]);OV.setOn(ind);indBtn.setAttribute("aria-pressed",ind);if(!ind)ovStatus("Indicators are off. The chart shows candles only.");
+tick();load();
+</script>
+<script>
+/* step 19: the closed trades of this coin grouped by strategy (trades, won, profit, loss, best, worst). Every number comes from /api/coin/SYMBOL/history,
+   which is worked out from the real closed trades of the History page. The owner and a viewer (for the accounts it may see) get the same box. */
+const usd=v=>(v>0?"+":v<0?"\u2212":"")+Math.abs(v).toFixed(2)+" USDT", tone=v=>v>0?"up":v<0?"down":"";
+function histBlock(g,title,sub){
+  const d=document.createElement("div");d.className="hs";
+  const h=document.createElement("div");h.className="hs-head";const b=document.createElement("b");b.textContent=title;const sm=document.createElement("small");sm.textContent=sub;h.append(b,sm);
+  const when=t=>{const s=document.createElement("small");s.className="dim hs-when";s.textContent=(t.side==="long"?"BUY":"SELL")+" \u00b7 closed "+pkt(t.closed)+" PKT";return s};
+  d.append(h,line("Trades",String(g.trades)),line("Won / lost",g.won+" / "+g.lost+(g.flat?" / "+g.flat+" flat":"")+(g.win_rate==null?"":" ("+Math.round(g.win_rate*100)+"% won)")),
+    line("Total profit",usd(g.profit),tone(g.profit)),line("Total loss",usd(g.loss),tone(g.loss)),line("Net profit and loss",usd(g.net),tone(g.net)),
+    line("Best trade",g.best?usd(g.best.net):"n/a",g.best?tone(g.best.net):""),...(g.best?[when(g.best)]:[]),
+    line("Worst trade",g.worst?usd(g.worst.net):"n/a",g.worst?tone(g.worst.net):""),...(g.worst?[when(g.worst)]:[]));
+  return d;
+}
+function drawHist(j){
+  $("byStratTitle").textContent=`History by strategy on ${NAME} (Account ${j.account})`;
+  const box=$("byStratBody");
+  if(!j.total.trades){box.replaceChildren(Object.assign(document.createElement("small"),{textContent:`No closed trades on ${NAME} in Account ${j.account} yet.`}));return}
+  const rows=j.strategies.map(x=>histBlock(x,x.strategy==="n/a"?x.name:x.strategy+" \u00b7 "+x.name,x.trades+(x.trades===1?" trade":" trades")));
+  if(j.strategies.length>1)rows.push(histBlock(j.total,"All strategies together",j.total.trades+" trades"));
+  const note=document.createElement("p");note.className="hs-note";note.textContent="From the finished trades in History. Profit is the sum of the winning trades, loss the sum of the losing ones.";
+  box.replaceChildren(...rows,note);
+}
+let histSeq=0,histTimer=0;
+async function histLoad(){
+  clearTimeout(histTimer);const my=++histSeq,a=acc;
+  try{
+    const r=await fetch(`/api/coin/${S}/history?account=${a}`,{signal:AbortSignal.timeout(8000)});
+    if(r.status===401){location="/login";return}
+    if(!r.ok)throw 0;
+    const j=await r.json();if(my===histSeq&&a===acc)drawHist(j);
+  }catch{if(my===histSeq&&!$("byStratBody").querySelector(".hs"))$("byStratBody").replaceChildren(Object.assign(document.createElement("small"),{textContent:"History by strategy is not available right now. Trying again."}))}
+  histTimer=setTimeout(histLoad,document.hidden?60000:15000);
+}
+for(const k of["A","B"])$(k).addEventListener("click",()=>{$("byStratBody").replaceChildren(Object.assign(document.createElement("small"),{className:"dim",textContent:"Loading"}));histLoad()});
+histLoad();
+</script>
+<script>
+/* step 6: signal, countdown, plan, score, checklists, analysis, news. Everything comes from /api/signal; the countdown uses the server clock. */
+let pro=false;try{pro=localStorage.mode==="pro"}catch{}
+function setMode(){document.body.classList.toggle("mode-pro",pro);$("mode").textContent=pro?"Pro mode":"Simple mode";try{localStorage.mode=pro?"pro":"simple"}catch{}}
+$("mode").onclick=()=>{pro=!pro;setMode()};setMode();
+let sd=null, sOff=0, sigLines=[], sigKey="";
+const mmss=ms=>{const t=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")};
+const sNow=()=>Date.now()+sOff;
+function E(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function rows(box,list){box.replaceChildren(...list)}
+const dur=s=>s<90?Math.round(s)+" seconds":s<5400?Math.round(s/60)+" minutes":(s/3600).toFixed(1)+" hours";
+function bar(points,max){const b=E("div",null,"bar"),i=document.createElement("i");i.style.width=(max?points/max*100:0)+"%";b.append(i);return b}
+function wordOf(sig){return sig.side==="long"?"▲ BUY (Long)":"▼ SELL (Short)"}
+
+function renderBar(d){
+  drawBar(d);
+  // step 17: entry and expected-close chips under the signal word (same branch order as drawBar)
+  const g=d.signal, f=d.forming&&d.forming[0], tm=!d.ready||d.notice?null:d.trade?d.trade.timers:g&&g.status==="active"?g.timers:d.ended?null:f?f.timers:null;
+  const chips=Timers.chips(tm);if(chips)$("sigbar").append(chips);
+}
+function drawBar(d){
+  const b=$("sigbar"), n=d.notice, g=d.signal, t=d.trade;
+  b.className="sigbar";b.replaceChildren();
+  const add=(big,cls,lbl,count,countLbl)=>{b.className="sigbar "+(cls||"");const top=E("span",big,"big");if(cls==="buy")top.classList.add("up");if(cls==="sell")top.classList.add("down");if(cls==="close")top.classList.add("warn");
+    b.append(top);if(lbl)b.append(E("span",lbl,"lbl"));if(count!=null){const c=E("span",count,"count");c.id="count";b.append(c);if(countLbl)b.append(E("span",countLbl,"lbl"))}};
+  if(!d.ready){add("Analysing","",  "Candles are still loading for this coin.");return}
+  if(n){add("CLOSE NOW","close",`${n.reason}. Signal price ${px(n.price)}. The paper trade is already closed at the real price.`,"","Close alert time left");$("count").dataset.until=n.until;$("count").textContent=mmss(n.until-sNow());return}
+  if(t){add(d.trade&&window.view&&window.view.open&&window.view.open.side==="short"?"▼ HOLD (Short)":"▲ HOLD (Long)","hold",
+    `Trade is open. In trade ${dur(t.seconds_in_trade)}`+(t.expected_remaining_s!=null?`, about ${dur(t.expected_remaining_s)} left (estimate).`:"."));return}
+  if(g&&g.status==="active"){
+    const strong=g.kind==="STRONG";
+    add(strong?wordOf(g):"WAIT"+(g.kind==="PRACTICE"?" (practice trade)":""),strong?(g.side==="long"?"buy":"sell"):"",
+      (g.fast?"FAST signal: paper traded and logged only. ":"")+(pro?`Score ${g.score} of 100. `:"")+(d.win_chance!=null?`Win chance (estimate): ${d.win_chance}%. `:"")+g.reason,mmss(g.expires-sNow()),"Entry time left");
+    $("count").dataset.expires=g.expires;return}
+  const e=d.ended;
+  if(e){add("Time over. Do not enter.","close",`Reason: ${e.end_reason}. ${e.end_detail}`);return}
+  const f=d.forming&&d.forming[0];
+  if(f){add("WAIT","",`${f.name} is forming${pro?` (score ${f.score})`:""}. Still needed: ${f.need}.`);return}
+  if(d.safety){add("NO TRADE","",`Blocked: ${d.safety}`);return}
+  const best=d.sides?Math.max(d.sides.long.score,d.sides.short.score):null;
+  add("NO TRADE","","No setup right now."+(pro&&best!=null?` Best score ${best} of 100.`:""));
+}
+const perAcc=(o,f)=>Object.entries(o||{}).map(([a,v])=>`${a} ${f(v)}`).join(", ")||"Unavailable";
+function renderPlan(d){
+  const g=d.signal&&d.signal.status==="active"?d.signal:null, e=d.ended, f=d.forming&&d.forming[0], list=[];
+  const x=g||e;
+  if(x){
+    list.push(line("Direction",x.side==="long"?"BUY (Long)":"SELL (Short)"),line("Entry zone",`${px(x.zone_lo)} to ${px(x.zone_hi)}`),line("Entry price (signal)",px(x.entry)),
+      line("Take profit",px(x.target),"up"),line("Stop loss",px(x.stop),"down"),
+      line("Leverage",perAcc(x.leverage,v=>v+"x")+" (raised only if the exchange minimum needs it, never above 10x)"),line("Liquidation price (estimate)",perAcc(x.liquidation,px)),
+      line("Expected trade length",x.expected_text),line("Longest time in trade",x.max_hold_text),line("Reward to risk (after fees)",x.rr_net==null?"Unavailable":x.rr_net.toFixed(2)),
+      line("Risk per trade (before entry)",perAcc({A:Math.abs(x.entry-x.stop)*x.score*3/x.entry,B:Math.abs(x.entry-x.stop)*x.score*6/x.entry},v=>v.toFixed(2)+" USDT")),
+      ...((window.view&&window.view.coin&&window.view.coin.funding!=null)?[line("Funding cost (per 8h)",perAcc({A:window.view.coin.funding*x.score*3,B:window.view.coin.funding*x.score*6},v=>(v>=0?"+":"")+v.toFixed(3)+" USDT")+" at the current funding rate (longs pay when the rate is positive)")]:[]));
+    if(g){
+      const kf=g.kelly&&g.kelly.f;
+      list.push(line("Kelly fraction",kf==null?"No closed trades yet for this strategy.":kf.toFixed(3)+(kf>0?" (supports a STRONG signal)":" (zero or below: this signal can never be STRONG)")+(g.kelly.n!=null?` — ${g.kelly.n} closed trade${g.kelly.n===1?"":"s"}`:"")));
+      if(g.grand)list.push(E("small","Grand checklist: "+g.grand.map(t=>(t.ok?"✓ ":"✗ ")+t.name+(t.detail?` (${t.detail})`:"")).join(" · ")));
+      if(g.b13)list.push(E("small","B13 rules: "+g.b13.map(t=>(t.ok?"✓ ":"✗ ")+t.name+(t.detail?` (${t.detail})`:"")).join(" · ")));
+    }
+    if(pro)list.push(line("Strategy",`${x.strategy} ${x.name}, ${x.tf} chart`),line("Signal kind",x.kind+(x.fast?", FAST":"")),line("Entry window",x.window_s+" seconds"));
+    list.push(E("small",x.reason));
+    if(g){const t=Object.entries(g.blocked||{});for(const[a,why]of t)list.push(E("small",`Account ${a}: not traded. ${why}.`,"dim"));
+      for(const a of Object.keys(g.traded||{}))list.push(E("small",`Account ${a} opened this trade.`,"up"))}
+    else list.push(E("small",`Time over. Do not enter. (${x.end_reason}: ${x.end_detail})`,"warn"));
+  }else if(f){
+    list.push(line("Setup forming",f.name),line("Still needed",f.need),line("Key price",px(f.key_price)),line("Plan if it triggers",`entry ${px(f.entry)}, target ${px(f.target)}, stop ${px(f.stop)}`),
+      line("Leverage",perAcc(f.leverage,v=>v+"x")),line("Liquidation price (estimate)",perAcc(f.liquidation,px)),line("Reward to risk (after fees)",f.rr_net==null?"Unavailable":f.rr_net.toFixed(2)));
+  }else list.push(E("small","No trade plan right now. A plan appears when a setup forms."));
+  list.push(E("small","All times and lengths are estimates. Nothing here is a promise of profit.","dim"));
+  rows($("planBody"),list);
+}
+function renderBreakdown(d){
+  if(!d.sides){rows($("breakBody"),[E("small","Not ready yet.")]);rows($("checkBody"),[]);return}
+  const sides=["long","short"].map(k=>[k,d.sides[k]]), best=sides.sort((a,b)=>b[1].score-a[1].score)[0];
+  const out=[line("BUY score",d.sides.long.score+" / 100"+(d.sides.long.strategy?" ("+d.sides.long.strategy+")":"")),line("SELL score",d.sides.short.score+" / 100"+(d.sides.short.strategy?" ("+d.sides.short.strategy+")":""))];
+  out.push(E("small",`Parts of the ${best[0]==="long"?"BUY":"SELL"} score:`));
+  for(const p of best[1].parts){out.push(line(p.name,`${p.points} / ${p.max}`));out.push(bar(p.points,p.max))}
+  rows($("breakBody"),out);
+  const chk=[];
+  for(const k of["long","short"]){chk.push(E("b",k==="long"?"BUY checklist":"SELL checklist"));
+    for(const c of d.sides[k].checklist){const r=E("div",null,"chk");r.append(E("span",c.ok===true?"✔":c.ok===false?"✘":"?",c.ok===true?"up":c.ok===false?"down":"dim"),E("span",c.label+(c.ok==null?" (unavailable)":"")));chk.push(r)}}
+  rows($("checkBody"),chk);
+}
+function renderResearch(d){
+  rows($("analysis"),d.analysis.map(t=>E("div",t)));
+  const pats=d.patterns.length?d.patterns.map(p=>{const r=E("div");r.append(E("span",`${p.tf} · ${p.type==="chart"?"chart pattern":p.type==="structure"?"structure":"candle"}: `,"dim"),E("span",`${p.name} `),E("span",p.dir==="bull"||p.dir==="up"?"▲ bullish":"▼ bearish",p.dir==="bull"||p.dir==="up"?"up":"down"),E("span",p.ago===0?" (just closed)":` (${p.ago} candles ago)`,"dim"));return r}):[E("small","No pattern on the newest candles.")];
+  rows($("patterns"),pats);
+  const t=d.trade;
+  rows($("tradeExtra"),t?[...[Timers.chips(t.timers)].filter(Boolean),E("small",`In trade ${dur(t.seconds_in_trade)}`+(t.expected_remaining_s!=null?`, about ${dur(t.expected_remaining_s)} left (estimate)`:"")+(t.max_hold_ms?`, longest ${dur(t.max_hold_ms/1000)}`:"")+(t.kind?` · ${t.kind.toLowerCase()} trade ${t.strategy||""}`:""))]:[]);
+}
+function drawSignalLines(d){
+  const g=d.signal&&d.signal.status==="active"&&!(window.view&&window.view.open)?d.signal:null;
+  const key=g?[g.id,g.zone_lo,g.zone_hi,g.stop,g.target].join():"";
+  if(key===sigKey)return;sigKey=key;
+  for(const l of sigLines)candles.removePriceLine(l);sigLines=[];
+  if(!g)return;
+  const add=(price,color,title,style)=>sigLines.push(candles.createPriceLine({price,color,title,lineWidth:1,lineStyle:style,axisLabelVisible:true}));
+  add(g.zone_lo,css("--accent"),"Entry zone from",1);add(g.zone_hi,css("--accent"),"Entry zone to",1);add(g.target,col.up,"Signal take profit",2);add(g.stop,col.down,"Signal stop loss",2);
+}
+function countdown(){
+  const c=$("count");if(!c)return;
+  const t=c.dataset.expires?+c.dataset.expires:c.dataset.until?+c.dataset.until:0;
+  if(t)c.textContent=mmss(t-sNow());
+}
+async function sigTick(){
+  if(!document.hidden)try{
+    const r=await fetch(`/api/signal/${S}?account=${acc}`,{signal:AbortSignal.timeout(5000)});
+    if(r.status===401){location="/login";return}
+    if(r.ok){sd=await r.json();sOff=sd.server_now-Date.now();Timers.off=sOff;renderBar(sd);renderPlan(sd);renderBreakdown(sd);renderResearch(sd);drawSignalLines(sd)}
+  }catch{}
+  setTimeout(sigTick,1000);
+}
+for(const k of["A","B"]){const old=$(k).onclick;$(k).onclick=()=>{old();sigKey=""}}
+setInterval(countdown,250);sigTick();
+
+/* step 16: live news about THIS coin only (free RSS feeds, read every two minutes by the server), shown beside the analysis, Pakistan time.
+   For reading only: it never changes a signal, a score or a trade. */
+async function newsTick(){
+  if(!document.hidden)try{
+    const r=await fetch(`/api/news/coin/${S}`,{signal:AbortSignal.timeout(6000)});
+    if(r.status===401){location="/login";return}
+    if(r.ok){const d=await r.json();
+      $("newsTitle").textContent=`Live news about ${d.base}`;
+      $("newsInfo").textContent=d.updated?`last read ${d.updated_pkt} · ${d.sources_ok} of ${d.sources_total} sources`:"";
+      rows($("newsBody"),d.items.length?d.items.map(n=>{const r=E("div",null,"nw"),a=document.createElement("a");a.textContent=n.title;
+        if(/^https?:\/\//.test(n.link)){a.href=n.link;a.target="_blank";a.rel="noopener noreferrer"}
+        const m=E("small",null,"dim");m.append(`${n.source} · ${n.pkt} · ${n.ago} · `,E("span",n.tone==="positive"?"▲ positive":n.tone==="negative"?"▼ negative":"neutral",n.tone==="positive"?"up":n.tone==="negative"?"down":""));
+        r.append(a,E("br"),m);return r}):[E("small",d.updated?`No news about ${d.base} in the last ${d.hours} hours.`:"News is Unavailable right now (the feeds have not been read yet).","dim")]);
+      $("liveNews").classList.toggle("wide",d.items.length>=6);
+    }
+  }catch{}
+  setTimeout(newsTick,30000);
+}
+newsTick();
+</script>
