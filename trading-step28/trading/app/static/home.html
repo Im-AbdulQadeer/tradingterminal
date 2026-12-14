@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}.qrow{display:flex;gap:8px;align-items:center}.qrow #q{flex:1 1 auto}.qrow select{flex:0 1 150px;min-width:0;background-color:var(--card)}.qrow #resort{flex:none;width:44px;padding:0;background-color:var(--card)}.p-home #list .count.reason{flex:1 1 auto;min-width:0;text-align:right;font-size:12.5px;font-weight:600;line-height:1.3;color:var(--dim)}</style>
+<body class="p-home">
+<header>
+ <div class="row top"><span id="dot">Connecting</span><span class="homelogo"><img class="dk" src="/icons/logo.png?v=2" alt="Zero Money Trading Terminal"><img class="lt" src="/icons/logo-light.png?v=2" alt="Zero Money Trading Terminal"></span><span id="clock"></span></div>
+ <div class="row bar2"><span class="seg"><button id="A">Account A</button><button id="B">Account B</button></span><span class="modebox"><button id="mode">Simple</button></span></div>
+ <div class="hero" id="hero"><small>Balance</small><div id="bal">Loading</div><div id="day"></div></div>
+ <nav><a href="/">Home</a><a href="/trades">Trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+</header>
+<div class="find">
+ <div class="qrow">
+  <input id="q" type="search" placeholder="Search coin" aria-label="Search coin">
+  <select id="sort" aria-label="Sort coins"></select>
+  <button id="resort" type="button" title="Sort again now" aria-label="Sort again now">&#8635;</button>
+ </div>
+ <div class="filters" id="filters"></div>
+</div>
+<small id="ready"></small>
+<main id="list"></main>
+<script src="/static/timers.js?v=1"></script>
+<script>
+const $=id=>document.getElementById(id), cards=new Map();
+let data={}, sig={}, offset=0, pins=new Set(), filter="all", touching=false, lastMove=0, first=true, money, acc="A", pro=false;
+let order=[], shownKey=null, sortKey="smart", resortNext=false, userSorted=false;   // order = the coin order, changed ONLY by resort() (step 17)
+try{pins=new Set(JSON.parse(localStorage.pins||"[]"))}catch{}
+try{acc=localStorage.acc==="B"?"B":"A";pro=localStorage.mode==="pro"}catch{}
+const FILTERS=[["all","All"],["pin","Pinned"]];
+for(const[k,n]of FILTERS){const b=document.createElement("button");b.textContent=n;b.id="f_"+k;b.setAttribute("aria-pressed",k===filter);
+  b.onclick=()=>{filter=k;for(const[x]of FILTERS)$("f_"+x).setAttribute("aria-pressed",x===k);userSort()};$("filters").append(b)}
+function setMode(){document.body.classList.toggle("mode-pro",pro);$("mode").textContent=pro?"Pro mode":"Simple mode";try{localStorage.mode=pro?"pro":"simple"}catch{}}
+$("mode").onclick=()=>{pro=!pro;setMode();paint()};setMode();
+
+function card(s){
+  const a=document.createElement("article");
+  a.innerHTML='<b></b><small class="trend"></small><span class="price"></span><button class="pin" aria-label="Pin"></button><small class="chg"></small><small class="vol"></small>'+
+    '<div class="sig"><span class="word"></span><span class="count"></span></div><div class="tchips" hidden></div><div class="why"></div>';
+  const q=c=>a.querySelector(c);
+  a._r={name:q("b"),price:q(".price"),pin:q(".pin"),chg:q(".chg"),vol:q(".vol"),trend:q(".trend"),word:q(".word"),count:q(".count"),why:q(".why"),tm:q(".tchips")};
+  a._r.name.textContent=s.replace(/USDT$/,"");
+  a._r.pin.onclick=e=>{e.stopPropagation();pins.has(s)?pins.delete(s):pins.add(s);try{localStorage.pins=JSON.stringify([...pins])}catch{}userSort()};
+  a.onclick=()=>{if(data[s]&&data[s].eligible!==false)location="/coin/"+s};
+  cards.set(s,a);return a;
+}
+const rank=s=>{if(data[s]&&data[s].eligible===false)return 5;const g=sig[s]||{w:"NO TRADE"};return pins.has(s)?0:g.w==="HOLD"||g.w==="CLOSE"?1:g.w==="BUY"||g.w==="SELL"?2:g.w==="WAIT"?3:4};
+const pass=s=>{const g=sig[s]||{w:"NO TRADE"};
+  return filter==="pin"?pins.has(s):filter==="open"?g.w==="HOLD"||g.w==="CLOSE":filter==="buy"?g.w==="BUY"||(g.w==="HOLD"&&g.side==="long"):
+    filter==="sell"?g.w==="SELL"||(g.w==="HOLD"&&g.side==="short"):filter==="wait"?g.w==="WAIT":true};
+/* step 17: the coins stay where they are, like Binance. `order` is worked out only by resort(), which runs when the page opens (or is refreshed),
+   when the user changes the sort, presses the sort button, changes the list (All / Pinned / Open / Buy / Sell / Wait), pins a coin or switches account.
+   Live updates only change the values inside each card (paint) and never move a card. A new coin goes to the end, a removed coin leaves. */
+const vol=s=>data[s]&&data[s].volume||0, chg=(s,dir)=>{const v=data[s]&&data[s].change;return v==null?-Infinity:dir*v};
+const SORTS={smart:["Signals",(a,b)=>rank(a)-rank(b)||(sig[b]?.score||0)*(rank(b)<4)-(sig[a]?.score||0)*(rank(a)<4)||vol(b)-vol(a)],
+  volume:["Volume",(a,b)=>vol(b)-vol(a)],gain:["Gainers",(a,b)=>chg(b,1)-chg(a,1)||0],lose:["Losers",(a,b)=>chg(b,-1)-chg(a,-1)||0],
+  name:["A to Z",(a,b)=>a<b?-1:a>b?1:0]};
+try{if(SORTS[localStorage.sort])sortKey=localStorage.sort}catch{}
+for(const[k,v]of Object.entries(SORTS)){const o=document.createElement("option");o.value=k;o.textContent=v[0];$("sort").append(o)}
+$("sort").value=sortKey;
+const sorter=(a,b)=>(pins.has(b)-pins.has(a))||SORTS[sortKey][1](a,b)||(a<b?-1:1);
+function resort(){order=Object.keys(data).sort(sorter);render(true)}
+const userSort=()=>{userSorted=true;resort()};     // the user asked for it: no later automatic settling
+function syncOrder(){   // coins that came or went: nothing else moves
+  const have=new Set(order),fresh=Object.keys(data).filter(s=>!have.has(s)).sort(sorter);
+  order=order.filter(s=>s in data).concat(fresh);
+}
+function render(force){
+  if(!force&&(touching||Date.now()-lastMove<1200)){paint();return}     // a finger or mouse on the list: wait before adding or removing cards
+  const q=$("q").value.trim().toUpperCase();
+  const names=order.filter(s=>data[s]&&s.includes(q)&&pass(s)),key=names.join();
+  if(key!==shownKey){shownKey=key;$("list").replaceChildren(...names.map(s=>cards.get(s)||card(s)))}
+  paint();
+}
+$("sort").onchange=()=>{sortKey=$("sort").value;try{localStorage.sort=sortKey}catch{}userSort()};
+$("resort").onclick=userSort;
+const mmss=ms=>{const t=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")};
+const nowS=()=>Date.now()+offset;
+function paint(){
+  for(const[s,a]of cards){
+    const c=data[s];if(!c)continue;const r=a._r,v=c.change,g=sig[s]||{w:"NO TRADE"};
+    r.price.textContent=c.price??"Unavailable";
+    r.chg.textContent=v==null?"24h Unavailable":(v>=0?"▲ ":"▼ ")+Math.abs(v).toFixed(2)+"% 24h";r.chg.className="chg "+(v==null?"":v>=0?"up":"down");
+    const off=c.eligible===false, n=c.volume, t=market[s]&&market[s].trend;
+    r.vol.textContent=n==null?"Vol Unavailable":"Vol "+(n>=1e9?(n/1e9).toFixed(2)+"B":n>=1e6?(n/1e6).toFixed(1)+"M":Math.round(n/1e3)+"K");
+    r.trend.textContent=off?"":t==="up"?"Trend up":t==="down"?"Trend down":t?"Sideways":"";
+    r.trend.className="trend "+(off?"":t==="up"?"up":t==="down"?"down":"");
+    r.pin.textContent=pins.has(s)?"★":"☆";
+    let word="NO TRADE",cls="",count="",why="",tag="";
+    if(off){word="Not eligible"}
+    else if(c.delayed){word="Delayed";why="Data is old. No new trades.";cls="warn"}
+    else if(g.w==="BUY"){word="▲ BUY (Long)";cls="buy"}
+    else if(g.w==="SELL"){word="▼ SELL (Short)";cls="sell"}
+    else if(g.w==="HOLD"){word=(g.side==="long"?"▲ HOLD (Long)":"▼ HOLD (Short)");cls="hold"}
+    else if(g.w==="CLOSE"){word="CLOSE NOW";cls="close"}
+    else if(g.w==="WAIT"){word="WAIT"}
+    if(!c.delayed&&!off){
+      if(g.exp&&(g.w==="BUY"||g.w==="SELL"||g.w==="WAIT"))count=mmss(g.exp-nowS());
+      if(g.w==="CLOSE")count=mmss(g.exp-nowS());
+      if(g.pnl!=null&&(g.w==="HOLD"||g.w==="CLOSE")){count=(g.pnl>=0?"▲ +":"▼ ")+g.pnl.toFixed(2)}
+      why=g.why||(g.ended&&nowS()-g.ended.t<300000?"Time over. Do not enter. ("+g.ended.reason+")":"");
+      if(!why&&Math.abs(v||0)>40)why="Volatile, no new trades";
+    }
+    if(pro){
+      if(g.score!=null&&g.w!=="HOLD")word+="  "+g.score;
+      tag=g.tag?`<span class="tag">${g.tag}</span>`:"";
+    }
+    /* step 25: the short real reason beside "Not eligible" (the coin filter's own reason) and beside "No trade" (the scan's own reason), in the empty space of the box */
+    const reason=off?(c.why||"reason not available yet"):(!c.delayed&&g.w==="NO TRADE"?(g.no||""):"");
+    const asReason=!count&&!!reason;if(asReason)count=reason;
+    a.className=off?"noteligible":cls;
+    if(!off&&!c.delayed&&(g.w==="HOLD"||g.w==="CLOSE")&&g.pnl!=null)a.classList.add(g.pnl>=0?"profit":"loss");   // step 26a: a trade in profit is a green box, in loss a red box (look only)
+    r.word.innerHTML="";r.word.textContent=word;if(tag)r.word.insertAdjacentHTML("beforeend",tag);
+    r.word.className="word "+(cls==="hold"&&g.pnl!=null?(g.pnl>=0?"up":"down"):cls==="buy"||(cls==="hold"&&g.side==="long")?"up":cls==="sell"||(cls==="hold"&&g.side==="short")?"down":cls==="close"?"warn":"");
+    r.count.textContent=count;r.count.className="count "+(asReason?"reason ":"")+((g.w==="HOLD"||g.w==="CLOSE")&&g.pnl!=null?(g.pnl>=0?"up":"down"):"");
+    r.why.textContent=why;
+    Timers.fill(r.tm,!off&&!c.delayed&&(g.w==="BUY"||g.w==="SELL"||g.w==="WAIT"||g.w==="HOLD")?g.timers:null);   // entry and expected-close chips (step 17)
+  }
+}
+function showMoney(){
+  for(const k of["A","B"])$(k).setAttribute("aria-pressed",k===acc);
+  if(!money)return;
+  const m=money[acc], pkr=v=>Math.round(v*money.rate).toLocaleString("en-US")+" PKR (approx.)";
+  const part=(t,x)=>{const e=document.createElement(t);e.textContent=x;return e};
+  $("bal").replaceChildren(part("span",m.balance.toFixed(2)),part("i","USDT"),part("small",pkr(m.balance)));
+  $("day").textContent=`Today ${m.today>0?"▲ profit ":m.today<0?"▼ loss ":""}${m.today.toFixed(2)} USDT (${pkr(m.today)}), ${m.open} open`
+    +(m.daily_loss_limit!=null?`. Daily loss limit ${m.daily_loss_limit.toFixed(2)} USDT (3% of the balance)`:"")
+    +(m.daily_loss_stopped?". Daily loss limit reached: no new trades today, open trades keep running":"");
+  $("day").className=m.daily_loss_stopped?"down":m.today>0?"up":m.today<0?"down":"";
+  $("hero").className="hero"+(m.today>0?" profit":m.today<0?" loss":"");   // step 28: green box in profit today, red box in loss, no blue
+}
+for(const k of["A","B"])$(k).onclick=()=>{acc=k;try{localStorage.acc=k}catch{}showMoney();sig={};resortNext=true;userSorted=true;tick(true)};
+let busy=false, market={}, marketAt=0;
+async function loadMarket(){   // every 5 s: light on the server
+  if(Date.now()-marketAt<5000)return;marketAt=Date.now();
+  try{const r=await fetch("/api/market",{signal:AbortSignal.timeout(5000)});if(r.ok)market=(await r.json()).coins||{}}catch{}
+}
+async function tick(once){
+  if(busy&&!once)return;busy=true;
+  if(!document.hidden)try{
+    const r=await fetch("/api/coins",{signal:AbortSignal.timeout(5000)});
+    if(r.status===401){location="/login";return}
+    if(!r.ok)throw 0;
+    const next=(await r.json()).coins;
+    const [a,g]=await Promise.all([fetch("/api/accounts",{signal:AbortSignal.timeout(5000)}),fetch("/api/signals?account="+acc,{signal:AbortSignal.timeout(5000)})]);
+    if(a.ok){money=await a.json();showMoney()}
+    if(g.ok){const j=await g.json();sig=j.cards;offset=j.now-Date.now();Timers.off=offset;$("ready").textContent=j.ready<j.total?`Analysing coins: ${j.ready} of ${j.total} ready. Signals appear as each coin finishes.`:""}
+    const had=Object.keys(data).length;
+    await loadMarket();
+    for(const s in market)if(!(s in next))next[s]={...market[s],eligible:false};
+    data=next;
+    const keys=Object.keys(data), known=new Set(order), changed=keys.some(s=>!known.has(s))||order.some(s=>!(s in data));
+    if(!had){resort()}                                                   // the page just opened: sort once
+    else if(resortNext){resortNext=false;resort()}                       // the user switched account
+    else if(first&&!userSorted&&keys.every(s=>data[s].volume)){resort()} // volumes were still arriving: settle once, before the user touched anything
+    else{if(changed)syncOrder();render(false)}
+    if(first&&keys.length&&keys.every(s=>data[s].volume))first=false;
+    const late=Object.values(data).filter(c=>c.delayed).length, n=Object.keys(data).length;
+    $("dot").textContent=!n?"🟡 Loading coins":late?`🟡 ${late} of ${n} delayed`:`🟢 Live, ${n} coins`;
+  }catch{$("dot").textContent="🔴 Offline, prices are old"}
+  $("clock").textContent=new Date().toLocaleTimeString("en-GB",{timeZone:"Asia/Karachi"})+" PKT";
+  busy=false;if(!once)setTimeout(tick,1000);
+}
+$("q").oninput=()=>render(true);
+addEventListener("touchstart",()=>{touching=true},{passive:true});
+for(const ev of["touchend","touchcancel"])addEventListener(ev,()=>setTimeout(()=>{touching=false},1500),{passive:true});
+addEventListener("scroll",()=>{lastMove=Date.now()},{passive:true});
+addEventListener("pointerdown",e=>{if(e.pointerType==="mouse")touching=true});addEventListener("pointerup",()=>{setTimeout(()=>{touching=false},300)});
+tick();
+</script>
