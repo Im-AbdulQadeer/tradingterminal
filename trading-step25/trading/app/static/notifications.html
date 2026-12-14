@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notifications | Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}</style>
+<body class="p-notifications">
+<header><h1>Notifications</h1><span class="acct-pill"></span>
+<nav><a href="/">Home</a><a href="/trades">Trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+<small>The server sends these by itself, 24 hours a day, also when this app is closed. All times are Pakistan time. Only the main trades of Account A and Account B send notifications: when the signal is made, when the trade opens and when it closes. Practice signals and shadow trades never send anything.</small></header>
+<main>
+<section><div class="row"><h2>Recent notifications</h2><small id="count"></small></div><small class="dim">Only the notifications of the account shown above. Push messages and popups still come for both accounts, and each one says Account A or Account B; tapping one opens that account.</small><div id="list" class="tools" style="display:grid;gap:6px"></div></section>
+
+<section><div class="row"><h2>This device</h2><span id="state" class="pill dim">Checking</span></div>
+<div id="devtext" class="dim"></div>
+<div class="tools"><button id="toggle" class="go" disabled>Turn on notifications on this device</button><button id="test" disabled>Test notification</button>
+<label class="tools"><input type="checkbox" id="sound"> Sound while the app is open</label></div>
+<div id="msg" role="status"></div>
+<div id="install" class="dim"></div>
+<small id="devices"></small></section>
+
+<section><h2>What to send</h2><div id="types"></div></section>
+
+
+<section><h2>Security</h2>
+<small>The site only opens over HTTPS and needs your password. Changing the password logs out every other device.</small>
+<form class="pw" id="pw"><input type="password" id="cur" placeholder="Current password" autocomplete="current-password" required>
+<input type="password" id="new" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required>
+<button class="go">Change password</button><small id="pwmsg" role="status"></small></form>
+<form method="post" action="/logout"><button>Log out on this device</button></form></section>
+</main>
+<script>
+document.addEventListener('DOMContentLoaded', function () {   // notify.js (deferred, added by the server) has run by now
+  var $ = function (id) { return document.getElementById(id); };
+  var info = null, sub = null;
+  function acct() { return window.Acct ? window.Acct.get() : 'A'; }
+  function say(text, cls) { var m = $('msg'); m.textContent = text || ''; m.className = cls || ''; }
+  function dt(ms) { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(ms)); }
+
+  function drawList(items) {
+    var box = $('list'); box.textContent = '';
+    if (!items.length) { var e = document.createElement('div'); e.className = 'dim'; e.textContent = 'Nothing yet for Account ' + acct() + '. A line appears here when a main signal is made, a main trade opens or a main trade closes for this account.'; box.appendChild(e); }
+    items.forEach(function (n) {
+      var d = document.createElement('div'); d.className = 'note ' + n.type;
+      var h = document.createElement('b'); h.textContent = n.title;
+      var p = document.createElement('span'); p.textContent = n.body;
+      var s = document.createElement('small'); s.textContent = dt(n.t) + ' · ' + n.label + (n.push ? ' · sent to your devices' : '');
+      d.appendChild(h); d.appendChild(p); d.appendChild(s);
+      d.onclick = function () { if (n.url) location.href = n.url; };
+      box.appendChild(d);
+    });
+    $('count').textContent = items.length + ' latest';
+  }
+
+  function drawTypes(data) {
+    var box = $('types'); box.textContent = '';
+    data.types.forEach(function (t) {
+      var l = document.createElement('label'); l.className = 'sw';
+      var c = document.createElement('input'); c.type = 'checkbox'; c.checked = !!data.settings.types[t.key];
+      c.onchange = function () { var o = { types: {} }; o.types[t.key] = c.checked; save(o); };
+      var s = document.createElement('span'); var b = document.createElement('b'); b.textContent = t.label;
+      var sm = document.createElement('small'); sm.textContent = t.text;
+      s.appendChild(b); s.appendChild(document.createElement('br')); s.appendChild(sm);
+      l.appendChild(c); l.appendChild(s); box.appendChild(l);
+    });
+  }
+  function save(body) {
+    PTN.post('/api/notifications/settings', body).then(function () { say('Saved.', 'up'); }).catch(function (e) { say(e.message, 'down'); });
+  }
+
+  function drawDevice() {
+    var st = $('state'), tg = $('toggle'), ts = $('test'), tx = $('devtext');
+    if (!PTN.pushSupported()) {
+      st.textContent = 'Not available'; st.className = 'pill warn'; tg.disabled = true; ts.disabled = false;
+      tx.textContent = PTN.isIOS && !PTN.standalone
+        ? 'iPhone: tap the Share button, choose "Add to Home Screen", then open Zero Money Trading Terminal from the home screen and come back to this page.'
+        : 'This browser cannot receive push messages. In-app popups and sound still work while a page is open.';
+      return;
+    }
+    var denied = Notification.permission === 'denied';
+    tg.disabled = denied || !info.push_ready; ts.disabled = false;
+    if (sub) { st.textContent = 'On'; st.className = 'pill up'; tg.textContent = 'Turn off notifications on this device'; tx.textContent = 'This device receives notifications from the server, also when the app is closed.'; }
+    else { st.textContent = denied ? 'Blocked' : 'Off'; st.className = 'pill ' + (denied ? 'down' : 'warn'); tg.textContent = 'Turn on notifications on this device';
+      tx.textContent = denied ? 'The browser blocks notifications for this site. Allow them in the browser or phone settings for this site, then reload.' : (info.push_ready ? 'Tap the button and allow notifications when the phone asks.' : 'The server has no push key yet. Run: bash update.sh'); }
+  }
+  function drawInstall() {
+    var el = $('install');
+    if (PTN.standalone) { el.textContent = 'This is the installed app.'; return; }
+    if (PTN.installEvent) {
+      el.textContent = '';
+      var b = document.createElement('button'); b.textContent = 'Install the app on this device';
+      b.onclick = function () { PTN.installEvent.prompt(); };
+      el.appendChild(b);
+    } else if (PTN.isIOS) el.textContent = 'To install on iPhone: Share button, then "Add to Home Screen". Push messages only work from the installed app (iOS 16.4 or newer).';
+    else el.textContent = 'To install: open the browser menu and choose "Install app" or "Add to Home screen".';
+  }
+  window.addEventListener('ptn:install', drawInstall);
+
+  $('toggle').onclick = function () {
+    var tg = $('toggle'); tg.disabled = true; say('Working...');
+    (sub ? PTN.disablePush() : PTN.enablePush()).then(function () { return load(); })
+      .then(function () { say(sub ? 'Notifications are on for this device.' : 'Notifications are off for this device.', 'up'); })
+      .catch(function (e) { say(e.message, 'down'); }).then(function () { drawDevice(); });
+  };
+  $('test').onclick = function () {
+    $('test').disabled = true; say('Sending...');
+    PTN.post('/api/push/test', { account: acct() }).then(function (r) {
+      if (r.devices === 0) say('The test is in the list below and was shown in the app. No device has push turned on yet.', 'warn');
+      else if (r.failed || r.removed) say('Sent to ' + r.sent + ' of ' + r.devices + ' devices. ' + (r.errors.length ? 'Problem: ' + r.errors.join('; ') : '') + (r.removed ? ' ' + r.removed + ' dead device(s) removed.' : ''), 'down');
+      else say('Sent to ' + r.sent + ' device(s). It should appear within a few seconds.', 'up');
+      return load();
+    }).catch(function (e) { say(e.message, 'down'); }).then(function () { $('test').disabled = false; });
+  };
+  $('sound').checked = PTN.soundOn();
+  $('sound').onchange = function () { PTN.setSound($('sound').checked); if ($('sound').checked) PTN.beep('test'); };
+
+  $('pw').onsubmit = function (ev) {
+    ev.preventDefault();
+    var m = $('pwmsg'); m.textContent = 'Working...'; m.className = '';
+    PTN.post('/api/password', { current: $('cur').value, new: $('new').value })
+      .then(function () { m.textContent = 'Password changed. Other devices must log in again.'; m.className = 'up'; $('cur').value = ''; $('new').value = ''; })
+      .catch(function (e) { m.textContent = e.message; m.className = 'down'; });
+  };
+
+  function load() {
+    return Promise.all([fetch('/api/notifications?limit=50&account=' + acct(), { cache: 'no-store' }).then(function (r) { return r.json(); }), PTN.currentSubscription()]).then(function (a) {
+      info = a[0]; sub = a[1];
+      drawTypes(info); drawList(info.items); drawDevice();
+      var n = info.devices.length;
+      $('devices').textContent = 'The server knows ' + n + ' device' + (n === 1 ? '' : 's') + (n ? ': ' + info.devices.map(function (d) {
+        return (d.agent || 'device').slice(0, 40) + (d.ok === false ? ' (last send failed)' : d.ok ? ' (last send ok)' : '');
+      }).join('; ') : '.');
+      PTN.markSeen(info.last_id);
+    });
+  }
+  window.addEventListener('ptn:items', function () { load(); });
+  drawInstall();
+  load().catch(function (e) { say('Could not load: ' + e.message, 'down'); });
+});
+</script>
