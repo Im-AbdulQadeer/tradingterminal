@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin | Zero Money Trading Terminal</title><style>.viewer{display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--line,#8883)}.viewer .tools{gap:8px}.viewer small{display:block}.viewer details{font-size:13px}.viewer .tools input,.viewer .tools select{width:auto;min-width:0;flex:1 1 150px}.pill{display:inline-block;padding:1px 10px;border-radius:999px;border:1px solid var(--line,#8883);font-size:12px;font-weight:700}.pill.on{color:var(--up,#34d399)}.pill.off{color:var(--down,#fb7185)}#vlist:empty::before{content:"No viewers yet.";color:var(--dim,#889)}body.p-admin .cat{display:grid;gap:12px}body.p-admin .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}body.p-admin .tile{display:grid;gap:2px;padding:12px 14px;border:1px solid var(--line,#8883);border-radius:14px;background:var(--card2,transparent)}body.p-admin .tile b{font-size:26px;line-height:1.1;font-weight:800;letter-spacing:-.03em}body.p-admin .tile span{font-size:12.5px;color:var(--dim,#889)}body.p-admin .dev{display:grid;gap:8px;padding:14px;border:1px solid var(--line,#8883);border-radius:16px;background:var(--card2,transparent)}body.p-admin .dev.gone{opacity:.7}body.p-admin .dev .top{display:flex;flex-wrap:wrap;align-items:center;gap:8px}body.p-admin .dev .top b{font-size:16px}body.p-admin .dev dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 16px;margin:0}body.p-admin .dev dl div{display:grid;gap:1px}body.p-admin .dev dt{font-size:12px;color:var(--dim,#889)}body.p-admin .dev dd{margin:0;font-size:14px;overflow-wrap:anywhere}body.p-admin .dev details{font-size:13px}body.p-admin .dev details div{padding:3px 0;color:var(--dim,#889);overflow-wrap:anywhere}body.p-admin .chips{display:flex;flex-wrap:wrap;gap:8px}body.p-admin .chips button{min-height:34px;padding:2px 14px;font-size:13px}body.p-admin .chips button[aria-pressed="true"]{background:linear-gradient(135deg,var(--grad1,#1a7cff),var(--grad2,#0a5fd8));color:#fff;border-color:transparent}body.p-admin .tag{display:inline-block;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:700;background:color-mix(in srgb,var(--dim,#889) 18%,transparent);color:var(--dim,#889)}body.p-admin .tag.in{color:var(--up,#34d399)}body.p-admin .tag.bad{color:var(--down,#fb7185)}body.p-admin .tag.act{color:var(--warn,#ffb340)}#devlist:empty::before{content:"No device has signed in during the last 30 days.";color:var(--dim,#889)}#audit:empty::before{content:"Nothing to show here.";color:var(--dim,#889)}</style></head>
+<body class="p-admin"><header><div class="row"><b>Admin</b></div></header><main>
+<section><h2>At a glance</h2><div class="tiles" id="glance"></div></section>
+<section class="cat"><h2>Devices</h2><div class="count"><b id="devcount">0</b><span id="devword">devices</span></div><p>Devices that signed in to the owner login in the last 30 days. The same phone or computer logging in again and again is one device. Every login is also in the audit log below.</p><div id="devlist" class="cat"></div></section>
+<section><h2>Viewers</h2><p>People you let watch the platform, view only: Home, coin pages, Trades, History, Reports and Research. They log in with the email and password you set here, on the same site address, on one device at a time (a login on a second device logs the first one out). The access stops after the expiry date (the end of that day, Pakistan time).</p>
+<form id="vadd" class="tools" autocomplete="off"><input id="ve" type="email" placeholder="Viewer email" aria-label="Viewer email" autocomplete="off" required>
+<input id="vp" type="text" placeholder="Password (8+ characters)" aria-label="Viewer password" autocomplete="new-password" minlength="8" required>
+<input id="vd" type="date" aria-label="Expiry date" required>
+<select id="vv" aria-label="What the viewer may see"><option value="AB">Account A and B</option><option value="A">Account A only</option><option value="B">Account B only</option></select>
+<button class="go" type="submit">Add viewer</button></form>
+<p id="vmsg" role="status"></p><div id="vlist"></div></section>
+<section><h2>Reset balances</h2><p>Closes the open trades of the chosen account and sets it back to its start amount: A to 1000, B to 10 USDT. Resetting one account leaves the other untouched. History and learning are kept.</p>
+<input id="pw" type="password" placeholder="Your password" autocomplete="current-password"><button id="reset-a">Reset A only</button><button id="reset-b">Reset B only</button><button id="reset">Reset both</button><p id="msg" role="status"></p></section>
+<section class="cat"><h2>Audit log</h2><p>The latest 50 logins, failed logins, page views and actions, newest first.</p><div class="chips" id="afilter" role="group" aria-label="Filter the audit log"></div><ul id="audit"></ul></section></main>
+<script>
+var $=function(i){return document.getElementById(i)},when=function(t){return t?new Date(t*1000).toLocaleString('en-GB',{timeZone:'Asia/Karachi'}):'never'};
+var SEE={A:'Account A only',B:'Account B only',AB:'Account A and B'};
+function post(a,b,out){out=out||'msg';return fetch('/api/admin/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json().then(function(j){$(out).textContent=r.ok?'Done':j.error;if(r.ok)load();return r.ok})})}
+function el(tag,text,cls){var e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function btn(text,fn){var b=el('button',text);b.type='button';b.onclick=fn;return b}
+function viewer(v){
+ var box=el('div',null,'viewer'),top=el('div',null,'row'),name=el('b',v.email);top.appendChild(name);
+ var tags=el('span');tags.appendChild(el('span',v.status==='active'?'Active':'Expired','pill '+(v.status==='active'?'on':'off')));
+ if(v.online){tags.appendChild(document.createTextNode(' '));tags.appendChild(el('span','Online now','pill on'))}
+ top.appendChild(tags);box.appendChild(top);
+ box.appendChild(el('small','Sees: '+(SEE[v.visibility]||v.visibility)+' | Access until the end of '+v.expires_day+(v.status==='active'?'':' (stopped)')+' | Last login: '+when(v.last_login)));
+ if(!v.devices.length)box.appendChild(el('small','No device has logged in yet.'));
+ v.devices.forEach(function(d,i){box.appendChild(el('small','Device '+(i+1)+(d.live?' (in use)':' (not in use)')+': '+d.name+' | '+d.ip+' | first seen '+when(d.first)+' | last seen '+when(d.seen)+' | '+d.state))});
+ var det=document.createElement('details'),sum=el('summary','Login history ('+v.logins.length+(v.logins.length===15?' latest':'')+')');det.appendChild(sum);
+ v.logins.forEach(function(l){det.appendChild(el('div',when(l.t)+' | '+l.ip+' | '+l.name+' | '+l.what))});box.appendChild(det);
+ var tools=el('div',null,'tools'),vis=el('select'),day=el('input'),pass=el('input');
+ Object.keys(SEE).forEach(function(k){var o=el('option',SEE[k]);o.value=k;if(k===v.visibility)o.selected=true;vis.appendChild(o)});
+ vis.setAttribute('aria-label','Visibility of '+v.email);day.type='date';day.value=v.expires_day;day.setAttribute('aria-label','Expiry date of '+v.email);
+ pass.type='text';pass.placeholder='New password (optional)';pass.autocomplete='new-password';pass.setAttribute('aria-label','New password of '+v.email);
+ tools.appendChild(vis);tools.appendChild(day);tools.appendChild(pass);
+ tools.appendChild(btn('Save',function(){post('viewer-update',{id:v.id,visibility:vis.value,expires:day.value,password:pass.value},'vmsg')}));
+ box.appendChild(tools);var t2=el('div',null,'tools');
+ if(v.status==='active')t2.appendChild(btn('Expire now',function(){if(confirm('Stop the access of '+v.email+' right now?'))post('viewer-expire',{id:v.id},'vmsg')}));
+ t2.appendChild(btn('Remove',function(){if(confirm('Remove '+v.email+' and its login history?'))post('viewer-remove',{id:v.id},'vmsg')}));
+ box.appendChild(t2);return box}
+
+var DAY=86400,CATS=[['all','All'],['login','Logins'],['fail','Failed logins'],['page','Pages opened'],['action','Actions']],cat='all',last=null;
+var PAGENAME={'/':'Home','/upcoming':'Trades','/trades':'Trades','/research':'Research','/learning':'Learning','/history':'History','/reports':'Reports','/knowledge':'Knowledge','/notifications':'Notifications','/strategies':'Strategies','/performance':'Performance','/admin':'Admin','/chat':'Chat'};
+function kind(w){if(/^viewed /.test(w))return 'page';if(/wrong/.test(w))return 'fail';if(/logged in/.test(w))return 'login';return 'action'}
+function plain(w){var m;
+ if(w==='logged in')return 'Owner logged in';if(w==='wrong password')return 'Wrong owner password';
+ if(m=/^viewer logged in: (.+)$/.exec(w))return 'Viewer logged in: '+m[1];
+ if(/^viewer login: wrong/.test(w))return 'Viewer login failed: wrong email or password';
+ if(m=/^viewed (\/\S*)$/.exec(w)){var p=m[1],n=PAGENAME[p];if(!n&&p.indexOf('/coin/')===0)n='Coin page '+p.slice(6);return 'Opened '+(n||p)}
+ if(/^revoke /.test(w))return 'Signed a device out';if(w==='reset A')return 'Reset Account A';if(w==='reset B')return 'Reset Account B';if(/^reset/.test(w))return 'Reset both balances';
+ if(m=/^viewer added: (.+)$/.exec(w))return 'Viewer added: '+m[1];if(m=/^viewer expired: (.+)$/.exec(w))return 'Viewer stopped: '+m[1];
+ if(m=/^viewer removed: (.+)$/.exec(w))return 'Viewer removed: '+m[1];if(m=/^viewer changed: (.+)$/.exec(w))return 'Viewer changed: '+m[1];
+ return w}
+function deviceKind(a){a=a||'';return /iPhone|Android.*Mobile|Mobile/.test(a)?'Phone':/iPad|Tablet|Android/.test(a)?'Tablet':a?'Computer':'Unknown'}
+function uniq(a){return a.filter(function(x,i){return a.indexOf(x)===i})}
+function row(dl,k,v){var d=el('div');d.appendChild(el('dt',k));d.appendChild(el('dd',v));dl.appendChild(d)}
+function groups(list){var g={},order=[];list.forEach(function(d){var k=d.agent||d.name||d.id;if(!g[k]){g[k]={agent:d.agent,name:d.name,sessions:[]};order.push(k)}g[k].sessions.push(d)});
+ return order.map(function(k){var x=g[k],s=x.sessions;x.live=s.filter(function(d){return !d.revoked}).length;x.mine=s.some(function(d){return d.mine});
+  x.first=Math.min.apply(null,s.map(function(d){return d.first}));x.seen=Math.max.apply(null,s.map(function(d){return d.seen}));x.ips=uniq(s.map(function(d){return d.ip}));return x}).sort(function(a,b){return b.seen-a.seen})}
+function device(x){var box=el('div',null,'dev'+(x.live?'':' gone')),top=el('div',null,'top');
+ top.appendChild(el('b',x.name||'Unknown device'));top.appendChild(el('span',deviceKind(x.agent),'tag'));
+ if(x.mine)top.appendChild(el('span','This device','pill'));
+ top.appendChild(el('span',x.live?'Signed in':'Signed out','pill '+(x.live?'on':'off')));box.appendChild(top);
+ var dl=document.createElement('dl');
+ row(dl,'First seen',when(x.first));row(dl,'Last seen',when(x.seen));
+ row(dl,x.ips.length===1?'Address (IP)':'Addresses (IP)',x.ips.join(', '));
+ row(dl,'Logins from this device',String(x.sessions.length));row(dl,'Still signed in',x.live+' of '+x.sessions.length);box.appendChild(dl);
+ var det=document.createElement('details');det.appendChild(el('summary','Login sessions ('+x.sessions.length+')'));
+ x.sessions.forEach(function(d){det.appendChild(el('div',when(d.first)+' to '+when(d.seen)+' | '+d.ip+' | '+(d.revoked?'signed out':d.mine?'this session':'signed in')))});box.appendChild(det);
+ if(x.agent){var raw=document.createElement('details');raw.appendChild(el('summary','Full browser details'));raw.appendChild(el('div',x.agent));box.appendChild(raw)}
+ return box}
+function tile(n,t){var d=el('div',null,'tile');d.appendChild(el('b',String(n)));d.appendChild(el('span',t));return d}
+function glance(d,g,n){var v=d.viewers||[],now=Date.now()/1000,a=d.audit||[];
+ var host=$('glance');host.textContent='';
+ host.appendChild(tile(n,n===1?'Device signed in':'Devices signed in'));
+ host.appendChild(tile(g.filter(function(x){return x.live}).length+' of '+g.length,'Devices still signed in'));
+ host.appendChild(tile(v.length,v.length===1?'Viewer':'Viewers'));
+ host.appendChild(tile(v.filter(function(x){return x.status==='active'}).length,'Viewers with access'));
+ host.appendChild(tile(v.filter(function(x){return x.online}).length,'Viewers online now'));
+ host.appendChild(tile(a.filter(function(x){return kind(x.what)==='fail'}).length,'Failed logins in the log'))}
+function filters(a){var f=$('afilter');f.textContent='';CATS.forEach(function(c){var n=c[0]==='all'?a.length:a.filter(function(x){return kind(x.what)===c[0]}).length;
+ var b=btn(c[1]+' ('+n+')',function(){cat=c[0];paint()});b.setAttribute('aria-pressed',String(cat===c[0]));f.appendChild(b)})}
+function paint(){if(!last)return;var a=last.audit||[];filters(a);$('audit').textContent='';a.filter(function(x){return cat==='all'||kind(x.what)===cat}).forEach(entry)}
+function entry(x){
+ var li=document.createElement('li');li.className='ae';
+ var w=el('span',null,'what');w.appendChild(document.createTextNode(plain(x.what)+' '));var k=kind(x.what);w.appendChild(el('span',({login:'Login',fail:'Failed login',page:'Page',action:'Action'})[k],'tag '+({login:'in',fail:'bad',page:'',action:'act'})[k]));li.appendChild(w);
+ var who=el('span',null,'who');who.appendChild(el('span',when(x.t)));
+ who.appendChild(el('span',x.name||'Not signed in'));
+ if(x.mine)who.appendChild(el('span','This device','pill'));
+ who.appendChild(el('span',x.ip));
+ if(x.id&&!x.mine&&!x.revoked&&x.what==='logged in')who.appendChild(btn('Revoke this device',function(){if(confirm('Sign out '+x.name+' for good?'))post('revoke',{id:x.id})}));
+ if(x.revoked)who.appendChild(el('span','revoked'));
+ li.appendChild(who);$('audit').appendChild(li)}
+function load(){fetch('/api/admin').then(function(r){return r.json()}).then(function(d){last=d;$('vlist').textContent='';$('devlist').textContent='';
+var n=d.device_count!=null?d.device_count:d.devices.length;$('devcount').textContent=n;$('devword').textContent=n===1?'device':'devices';
+var g=groups(d.devices||[]);g.forEach(function(x){$('devlist').appendChild(device(x))});glance(d,g,n);
+(d.viewers||[]).forEach(function(v){$('vlist').appendChild(viewer(v))});
+paint()})}
+function doReset(which,label){if(confirm('Reset '+label+'? Its open trades close at the live price and its balance goes back to the start amount.')){post('reset',{password:$('pw').value,account:which});$('pw').value=''}}
+$('reset-a').onclick=function(){doReset('A','Account A only')};
+$('reset-b').onclick=function(){doReset('B','Account B only')};
+$('reset').onclick=function(){doReset('both','both accounts')};
+$('vadd').onsubmit=function(e){e.preventDefault();post('viewer-add',{email:$('ve').value,password:$('vp').value,expires:$('vd').value,visibility:$('vv').value},'vmsg').then(function(ok){if(ok){$('ve').value='';$('vp').value=''}})};
+(function(){var d=new Date(Date.now()+30*86400000+5*3600000);$('vd').value=d.toISOString().slice(0,10)})();
+load();
+</script></body></html>

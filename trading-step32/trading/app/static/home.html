@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zero Money Trading Terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>.pro,.score{display:none}.qrow{display:flex;gap:8px;align-items:center}.qrow #q{flex:1 1 auto}.qrow select{flex:0 1 150px;min-width:0;background-color:var(--card)}.qrow #resort{flex:none;width:44px;padding:0;background-color:var(--card)}.p-home #list .count.reason{flex:1 1 auto;min-width:0;text-align:right;font-size:12.5px;font-weight:600;line-height:1.3;color:var(--dim)}</style>
+<body class="p-home">
+<header>
+ <div class="row top"><span id="dot">Connecting</span><span class="homelogo"><img class="dk" src="/icons/logo.png?v=2" alt="Zero Money Trading Terminal"><img class="lt" src="/icons/logo-light.png?v=2" alt="Zero Money Trading Terminal"></span><span id="clock"></span></div>
+ <div class="row bar2"><span class="seg"><button id="A">Account A</button><button id="B">Account B</button></span><span class="modebox"><button id="mode">Simple</button></span></div>
+ <div class="hero" id="hero">
+  <div class="hero-top">
+   <div class="hero-eq"><small>Portfolio value</small><div id="bal">Loading</div></div>
+   <div class="hero-ret"><small>Overall return</small><b id="ret">--</b></div>
+  </div>
+  <div class="hero-grid" id="hgrid">
+   <div><small>Available</small><b id="h-avail">--</b><small class="pkr" id="hp-avail"></small></div>
+   <div><small>Invested</small><b id="h-inv">--</b><small class="pkr" id="hp-inv"></small></div>
+   <div><small>Realised P&amp;L</small><b id="h-real">--</b><small class="pkr" id="hp-real"></small></div>
+   <div><small>Unrealised P&amp;L</small><b id="h-unr">--</b><small class="pkr" id="hp-unr"></small></div>
+   <div><small>Today's P&amp;L (PKT)</small><b id="h-day">--</b><small class="pkr" id="hp-day"></small></div>
+   <div><small>Starting balance</small><b id="h-start">--</b><small class="pkr" id="hp-start"></small></div>
+  </div>
+  <div class="hero-foot" id="day"></div>
+ </div>
+ <nav><a href="/">Home</a><a href="/trades">Trades</a><a href="/research">Research live</a><a href="/history">History</a><a href="/reports">Reports</a><a href="/learning">Learning</a><a href="/knowledge">Knowledge</a></nav>
+</header>
+<div class="find">
+ <div class="qrow">
+  <input id="q" type="search" placeholder="Search coin" aria-label="Search coin">
+  <select id="sort" aria-label="Sort coins"></select>
+  <button id="resort" type="button" title="Sort again now" aria-label="Sort again now">&#8635;</button>
+ </div>
+ <div class="filters" id="filters"></div>
+</div>
+<small id="ready"></small>
+<main id="list"></main>
+<div id="sentinel" aria-hidden="true"></div>
+<script src="/static/timers.js?v=1"></script>
+<script>
+const $=id=>document.getElementById(id), cards=new Map(), BATCH=24;
+let data={}, sig={}, sigCache={}, offset=0, pins=new Set(), filter="all", touching=false, lastMove=0, first=true, money, acc="A", pro=false, accSeq=0, lastMoneyKey="";
+let order=[], shownNames=[], shownKey=null, shownLimit=BATCH, rendered=0, sortKey="smart", resortNext=false, userSorted=false;   // order = the coin order, changed ONLY by resort() (step 17)
+try{pins=new Set(JSON.parse(localStorage.pins||"[]"))}catch{}
+try{acc=localStorage.acc==="B"?"B":"A";pro=localStorage.mode==="pro"}catch{}
+const FILTERS=[["all","All"],["pin","Pinned"]];
+for(const[k,n]of FILTERS){const b=document.createElement("button");b.textContent=n;b.id="f_"+k;b.setAttribute("aria-pressed",k===filter);
+  b.onclick=()=>{filter=k;for(const[x]of FILTERS)$("f_"+x).setAttribute("aria-pressed",x===k);userSort()};$("filters").append(b)}
+function setMode(){document.body.classList.toggle("mode-pro",pro);$("mode").textContent=pro?"Pro mode":"Simple mode";try{localStorage.mode=pro?"pro":"simple"}catch{}}
+$("mode").onclick=()=>{pro=!pro;setMode();paint()};setMode();
+
+function card(s){
+  const a=document.createElement("article");
+  a.innerHTML='<b></b><small class="trend"></small><span class="price"></span><button class="pin" aria-label="Pin"></button><small class="chg"></small><small class="vol"></small>'+
+    '<div class="sig"><span class="word"></span><span class="count"></span></div><div class="tchips" hidden></div><div class="why"></div>';
+  const q=c=>a.querySelector(c);
+  a._r={name:q("b"),price:q(".price"),pin:q(".pin"),chg:q(".chg"),vol:q(".vol"),trend:q(".trend"),word:q(".word"),count:q(".count"),why:q(".why"),tm:q(".tchips")};
+  a._v={};
+  a._r.name.textContent=s.replace(/USDT$/,"");
+  a._r.pin.onclick=e=>{e.stopPropagation();pins.has(s)?pins.delete(s):pins.add(s);try{localStorage.pins=JSON.stringify([...pins])}catch{}userSort()};
+  a.onclick=()=>{if(data[s]&&data[s].eligible!==false)location="/coin/"+s};
+  cards.set(s,a);return a;
+}
+const rank=s=>{if(data[s]&&data[s].eligible===false)return 5;const g=sig[s]||{w:"NO TRADE"};return pins.has(s)?0:g.w==="HOLD"||g.w==="CLOSE"?1:g.w==="BUY"||g.w==="SELL"?2:g.w==="WAIT"?3:4};
+const pass=s=>{const g=sig[s]||{w:"NO TRADE"};
+  return filter==="pin"?pins.has(s):filter==="open"?g.w==="HOLD"||g.w==="CLOSE":filter==="buy"?g.w==="BUY"||(g.w==="HOLD"&&g.side==="long"):
+    filter==="sell"?g.w==="SELL"||(g.w==="HOLD"&&g.side==="short"):filter==="wait"?g.w==="WAIT":true};
+/* step 17: the coins stay where they are, like Binance. `order` is worked out only by resort(), which runs when the page opens (or is refreshed),
+   when the user changes the sort, presses the sort button, changes the list (All / Pinned / Open / Buy / Sell / Wait), pins a coin or switches account.
+   Live updates only change the values inside each card (paint) and never move a card. A new coin goes to the end, a removed coin leaves. */
+const vol=s=>data[s]&&data[s].volume||0, chg=(s,dir)=>{const v=data[s]&&data[s].change;return v==null?-Infinity:dir*v};
+const SORTS={smart:["Signals",(a,b)=>rank(a)-rank(b)||(sig[b]?.score||0)*(rank(b)<4)-(sig[a]?.score||0)*(rank(a)<4)||vol(b)-vol(a)],
+  volume:["Volume",(a,b)=>vol(b)-vol(a)],gain:["Gainers",(a,b)=>chg(b,1)-chg(a,1)||0],lose:["Losers",(a,b)=>chg(b,-1)-chg(a,-1)||0],
+  name:["A to Z",(a,b)=>a<b?-1:a>b?1:0]};
+try{if(SORTS[localStorage.sort])sortKey=localStorage.sort}catch{}
+for(const[k,v]of Object.entries(SORTS)){const o=document.createElement("option");o.value=k;o.textContent=v[0];$("sort").append(o)}
+$("sort").value=sortKey;
+const sorter=(a,b)=>(pins.has(b)-pins.has(a))||SORTS[sortKey][1](a,b)||(a<b?-1:1);
+function resort(){shownLimit=BATCH;order=Object.keys(data).sort(sorter);render(true)}
+const userSort=()=>{userSorted=true;resort()};     // the user asked for it: no later automatic settling
+function syncOrder(){   // coins that came or went: nothing else moves
+  const have=new Set(order),fresh=Object.keys(data).filter(s=>!have.has(s)).sort(sorter);
+  order=order.filter(s=>s in data).concat(fresh);
+}
+function appendBatch(){
+  if(rendered>=shownNames.length)return;
+  const end=Math.min(shownNames.length,rendered+BATCH),batch=[];
+  for(let i=rendered;i<end;i++){const s=shownNames[i],a=cards.get(s)||card(s);paintOne(s,a);batch.push(a)}
+  rendered=end;
+  if(document.createDocumentFragment){const f=document.createDocumentFragment();for(const a of batch)f.appendChild(a);$("list").appendChild(f)}
+  else{$("list").append(...batch)}
+  if($("sentinel"))$("sentinel").hidden=rendered>=shownNames.length;
+}
+function render(force){
+  if(!force&&(touching||Date.now()-lastMove<1200)){if(!touching)paint();return}     // a finger or mouse on the list: wait before adding or removing cards
+  const q=$("q").value.trim().toUpperCase();
+  const names=order.filter(s=>data[s]&&s.includes(q)&&pass(s)),key=names.join();
+  if(key!==shownKey){
+    shownKey=key;shownNames=names;
+    const target=Math.min(names.length,Math.max(BATCH,shownLimit)),batch=[];
+    for(let i=0;i<target;i++){const s=names[i],a=cards.get(s)||card(s);paintOne(s,a);batch.push(a)}
+    rendered=target;shownLimit=target;
+    $("list").replaceChildren(...batch);
+    if($("sentinel"))$("sentinel").hidden=rendered>=shownNames.length;
+  }else{paint()}
+}
+$("sort").onchange=()=>{sortKey=$("sort").value;try{localStorage.sort=sortKey}catch{}userSort()};
+$("resort").onclick=userSort;
+const mmss=ms=>{const t=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")};
+const nowS=()=>Date.now()+offset;
+function paintOne(s,a){
+  const c=data[s];if(!c)return;
+  const r=a._r,v=a._v||(a._v={}),cv=c.change,g=sig[s]||{w:"NO TRADE"};
+  const px=String(c.price??"Unavailable");
+  if(v.px!==px){v.px=px;r.price.textContent=px}
+  const chgT=cv==null?"24h Unavailable":(cv>=0?"▲ ":"▼ ")+Math.abs(cv).toFixed(2)+"% 24h",chgC="chg "+(cv==null?"":cv>=0?"up":"down");
+  if(v.chgT!==chgT){v.chgT=chgT;r.chg.textContent=chgT}
+  if(v.chgC!==chgC){v.chgC=chgC;r.chg.className=chgC}
+  const off=c.eligible===false,n=c.volume,t=market[s]&&market[s].trend;
+  const volT=n==null?"Vol Unavailable":"Vol "+(n>=1e9?(n/1e9).toFixed(2)+"B":n>=1e6?(n/1e6).toFixed(1)+"M":Math.round(n/1e3)+"K");
+  if(v.volT!==volT){v.volT=volT;r.vol.textContent=volT}
+  const trT=off?"":t==="up"?"Trend up":t==="down"?"Trend down":t?"Sideways":"",trC="trend "+(off?"":t==="up"?"up":t==="down"?"down":"");
+  if(v.trT!==trT){v.trT=trT;r.trend.textContent=trT}
+  if(v.trC!==trC){v.trC=trC;r.trend.className=trC}
+  const pinT=pins.has(s)?"★":"☆";
+  if(v.pinT!==pinT){v.pinT=pinT;r.pin.textContent=pinT}
+  let word="NO TRADE",cls="",count="",why="",tag="";
+  if(off){word="Not eligible"}
+  else if(c.delayed){word="Delayed";why="Data is old. No new trades.";cls="warn"}
+  else if(g.w==="BUY"){word="▲ BUY (Long)";cls="buy"}
+  else if(g.w==="SELL"){word="▼ SELL (Short)";cls="sell"}
+  else if(g.w==="HOLD"){word=(g.side==="long"?"▲ HOLD (Long)":"▼ HOLD (Short)");cls="hold"}
+  else if(g.w==="CLOSE"){word="CLOSE NOW";cls="close"}
+  else if(g.w==="WAIT"){word="WAIT"}
+  if(!c.delayed&&!off){
+    if(g.exp&&(g.w==="BUY"||g.w==="SELL"||g.w==="WAIT"))count=mmss(g.exp-nowS());
+    if(g.w==="CLOSE")count=mmss(g.exp-nowS());
+    if(g.pnl!=null&&(g.w==="HOLD"||g.w==="CLOSE")){count=(g.pnl>=0?"▲ +":"▼ ")+g.pnl.toFixed(2)}
+    why=g.why||(g.ended&&nowS()-g.ended.t<300000?"Time over. Do not enter. ("+g.ended.reason+")":"");
+    if(!why&&Math.abs(cv||0)>40)why="Volatile, no new trades";
+  }
+  if(pro){
+    if(g.score!=null&&g.w!=="HOLD")word+="  "+g.score;
+    tag=g.tag?`<span class="tag">${g.tag}</span>`:"";
+  }
+  /* step 25: the short real reason beside "Not eligible" (the coin filter's own reason) and beside "No trade" (the scan's own reason), in the empty space of the box */
+  const reason=off?(c.why||"reason not available yet"):(!c.delayed&&g.w==="NO TRADE"?(g.no||""):"");
+  const asReason=!count&&!!reason;if(asReason)count=reason;
+  const pl=(!off&&!c.delayed&&(g.w==="HOLD"||g.w==="CLOSE")&&g.pnl!=null)?(g.pnl>=0?"profit":"loss"):"";
+  const cardK=(off?"noteligible":cls)+"|"+pl;
+  if(v.cardK!==cardK){
+    v.cardK=cardK;
+    a.className=off?"noteligible":cls;
+    if(!off&&!c.delayed&&(g.w==="HOLD"||g.w==="CLOSE")&&g.pnl!=null)a.classList.add(g.pnl>=0?"profit":"loss");   // step 26a: a trade in profit is a green box, in loss a red box (look only)
+  }
+  const wordK=word+"|"+tag;
+  if(v.wordK!==wordK){v.wordK=wordK;r.word.innerHTML="";r.word.textContent=word;if(tag)r.word.insertAdjacentHTML("beforeend",tag)}
+  const wordC="word "+(cls==="hold"&&g.pnl!=null?(g.pnl>=0?"up":"down"):cls==="buy"||(cls==="hold"&&g.side==="long")?"up":cls==="sell"||(cls==="hold"&&g.side==="short")?"down":cls==="close"?"warn":"");
+  if(v.wordC!==wordC){v.wordC=wordC;r.word.className=wordC}
+  const countC="count "+(asReason?"reason ":"")+((g.w==="HOLD"||g.w==="CLOSE")&&g.pnl!=null?(g.pnl>=0?"up":"down"):"");
+  if(v.count!==count){v.count=count;r.count.textContent=count}
+  if(v.countC!==countC){v.countC=countC;r.count.className=countC}
+  if(v.why!==why){v.why=why;r.why.textContent=why}
+  const tm=!off&&!c.delayed&&(g.w==="BUY"||g.w==="SELL"||g.w==="WAIT"||g.w==="HOLD")?g.timers:null;
+  if(tm){v.hasTm=true;Timers.fill(r.tm,tm)}   // entry and expected-close chips (step 17)
+  else if(v.hasTm!==false){v.hasTm=false;Timers.fill(r.tm,null)}
+}
+function paint(){
+  for(let i=0;i<rendered;i++){const s=shownNames[i],a=cards.get(s);if(a)paintOne(s,a)}
+}
+function showMoney(){
+  for(const k of["A","B"])$(k).setAttribute("aria-pressed",k===acc);
+  if(!money||!money[acc])return;
+  const m=money[acc],rate=money.rate||0;
+  const mk=acc+"|"+rate+"|"+[m.balance,m.today,m.open,m.closed,m.starting,m.available,m.invested,m.realised,m.unrealised,m.equity,m.return_pct,m.daily_loss_limit,m.daily_loss_stopped].join("|");
+  if(mk===lastMoneyKey)return;
+  lastMoneyKey=mk;
+  const pkr=v=>rate?(v<0?"-":"")+Math.round(Math.abs(v)*rate).toLocaleString("en-US")+" PKR (approx.)":"";
+  const pkrS=v=>rate?(v>0?"+":v<0?"-":"")+Math.round(Math.abs(v)*rate).toLocaleString("en-US")+" PKR":"";
+  const pkrU=v=>rate?Math.round(v*rate).toLocaleString("en-US")+" PKR":"";
+  const usd=(v,signed)=>v==null?"Unavailable":(signed&&v>0?"+":signed&&v<0?"-":"")+(signed?Math.abs(v):v).toFixed(2)+" USDT";
+  const tone=v=>v==null?"":v>0?"up":v<0?"down":"";
+  const eq=m.equity!==undefined?m.equity:m.balance;
+  const part=(t,x)=>{const e=document.createElement(t);e.textContent=x;return e};
+  $("bal").replaceChildren(eq==null?part("span","Unavailable"):part("span",eq.toFixed(2)),eq==null?part("i",""):part("i","USDT"),part("small",eq==null?"Live price pending":pkr(eq)));
+  const ret=m.return_pct!==undefined?m.return_pct:(m.starting?((eq-m.starting)/m.starting*100):0);
+  $("ret").textContent=ret==null?"--":(ret>0?"+":ret<0?"-":"")+Math.abs(ret).toFixed(2)+"%";
+  $("ret").className=tone(ret);
+  const avail=m.available!==undefined?m.available:m.balance,inv=m.invested!==undefined?m.invested:0,real=m.realised!==undefined?m.realised:0,unr=m.unrealised!==undefined?m.unrealised:0,start=m.starting!==undefined?m.starting:m.balance;
+  const cells=[["avail",avail,false,false],["inv",inv,false,false],["real",real,true,true],["unr",unr,true,true],["day",m.today,true,true],["start",start,false,false]];
+  for(const[k,val,signed,col]of cells){
+    $("h-"+k).textContent=usd(val,signed);
+    $("h-"+k).className=col?tone(val):"";
+    $("hp-"+k).textContent=val==null?"":(signed?pkrS(val):pkrU(val));
+  }
+  const closed=m.closed!=null?m.closed:0;
+  $("day").textContent=`${m.open} open · ${closed} closed · 1 USDT = ${rate?rate.toFixed(2):"--"} PKR`
+    +(m.daily_loss_stopped?" · Daily loss limit reached":"");
+  $("day").title=m.daily_loss_limit!=null?`Daily loss limit ${m.daily_loss_limit.toFixed(2)} USDT`:"";
+  $("day").className="hero-foot"+(m.daily_loss_stopped?" down":"");
+  $("hero").className="hero"+(m.today>0?" profit":m.today<0?" loss":"");   // step 28: green box in profit today, red box in loss, no blue
+}
+for(const k of["A","B"])$(k).onclick=()=>{acc=k;accSeq++;try{localStorage.acc=k}catch{}showMoney();sig=sigCache[k]||{};resortNext=true;userSorted=true;if(order.length)resort();tick(true)};
+let busy=false, market={}, marketAt=0;
+async function loadMarket(){   // every 5 s: light on the server
+  if(Date.now()-marketAt<5000)return;marketAt=Date.now();
+  try{const r=await fetch("/api/market",{signal:AbortSignal.timeout(5000)});if(r.ok)market=(await r.json()).coins||{}}catch{}
+}
+async function tick(once){
+  if(busy&&!once)return;busy=true;
+  const seq=accSeq,wantAcc=acc;
+  if(!document.hidden)try{
+    const [r,a,g]=await Promise.all([
+      fetch("/api/coins",{signal:AbortSignal.timeout(5000)}),
+      fetch("/api/accounts",{signal:AbortSignal.timeout(5000)}),
+      fetch("/api/signals?account="+wantAcc,{signal:AbortSignal.timeout(5000)})
+    ]);
+    if(r.status===401){location="/login";return}
+    if(!r.ok)throw 0;
+    const next=(await r.json()).coins;
+    if(a.ok){money=await a.json();showMoney()}
+    if(g.ok){const j=await g.json();sigCache[wantAcc]=j.cards;if(seq===accSeq&&wantAcc===acc){sig=j.cards;offset=j.now-Date.now();Timers.off=offset;$("ready").textContent=j.ready<j.total?`Analysing coins: ${j.ready} of ${j.total} ready. Signals appear as each coin finishes.`:""}}
+    if(seq===accSeq&&wantAcc===acc){
+      const had=Object.keys(data).length;
+      await loadMarket();
+      for(const s in market)if(!(s in next))next[s]={...market[s],eligible:false};
+      data=next;
+      const keys=Object.keys(data), known=new Set(order), changed=keys.some(s=>!known.has(s))||order.some(s=>!(s in data));
+      if(!had){resort()}                                                   // the page just opened: sort once
+      else if(resortNext){resortNext=false;resort()}                       // the user switched account
+      else if(first&&!userSorted&&keys.every(s=>data[s].volume)){resort()} // volumes were still arriving: settle once, before the user touched anything
+      else{if(changed)syncOrder();render(false)}
+      if(first&&keys.length&&keys.every(s=>data[s].volume))first=false;
+    }
+    const late=Object.values(data).filter(c=>c.delayed).length, n=Object.keys(data).length;
+    $("dot").textContent=!n?"🟡 Loading coins":late?`🟡 ${late} of ${n} delayed`:`🟢 Live, ${n} coins`;
+  }catch{$("dot").textContent="🔴 Offline, prices are old"}
+  $("clock").textContent=new Date().toLocaleTimeString("en-GB",{timeZone:"Asia/Karachi"})+" PKT";
+  busy=false;if(!once)setTimeout(tick,1000);
+}
+function needMore(){
+  if(rendered>=shownNames.length)return;
+  if(typeof window!=="undefined"&&window.innerHeight&&document.documentElement){
+    const sEl=$("sentinel"),rect=sEl&&sEl.getBoundingClientRect?sEl.getBoundingClientRect():null;
+    if(rect&&rect.top<window.innerHeight+700){shownLimit=rendered+BATCH;appendBatch()}
+  }
+}
+if(typeof IntersectionObserver!=="undefined"&&$("sentinel")){
+  new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&rendered<shownNames.length){shownLimit=rendered+BATCH;appendBatch()}},{rootMargin:"700px 0px"}).observe($("sentinel"));
+}
+$("q").oninput=()=>{shownLimit=BATCH;render(true)};
+addEventListener("touchstart",()=>{touching=true},{passive:true});
+for(const ev of["touchend","touchcancel"])addEventListener(ev,()=>setTimeout(()=>{touching=false},1500),{passive:true});
+addEventListener("scroll",()=>{lastMove=Date.now();needMore()},{passive:true});
+addEventListener("pointerdown",e=>{if(e.pointerType==="mouse")touching=true});addEventListener("pointerup",()=>{setTimeout(()=>{touching=false},300)});
+tick();
+</script>
